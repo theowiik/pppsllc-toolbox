@@ -1,0 +1,32 @@
+services:
+  # Web UI for searching sound effects across sites: http://localhost:8000
+  #   docker compose up -d sfx-zzzone
+  sfx-zzzone:
+    build: ./sfx-zzzone
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+    # Dev loop: `docker compose watch sfx-zzzone` syncs src/ and restarts on save.
+    develop:
+      watch:
+        - action: sync+restart
+          path: ./sfx-zzzone/src
+          target: /app/src
+
+  # Toolbox CLI - run one-off commands, files land in ./data.
+  # Use the ./peter wrapper, or the long form:
+  #   docker compose run --rm peter-cli yt mp3 <url>
+  peter-cli:
+    build: ./peter-cli
+    profiles: ["cli"] # keeps `docker compose up` from starting it
+    volumes:
+      - ./data:/data

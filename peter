@@ -1,0 +1,7 @@
+#!/usr/bin/env sh
+# Run the Dockerized peter-cli. Works from anywhere; put input files in
+# <repo>/data and refer to them by name - downloads land there too.
+#
+#   ./peter yt mp3 "https://www.youtube.com/watch?v=..."
+#   ./peter convert clip.mov --to mp4
+exec docker compose -f "$(dirname "$0")/docker-compose.yml" run --rm --build peter-cli "$@"

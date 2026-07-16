@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>sfx zzzone</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #101014;
+      color: #e8e8ea;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      display: flex;
+      justify-content: center;
+    }
+    main { width: min(680px, 92vw); padding: 12vh 0 4rem; }
+    h1 { font-size: 2.2rem; margin: 0; letter-spacing: -0.02em; }
+    h1 .accent { color: #7c6cff; }
+    .sub { color: #9a9aa3; margin: 0.4rem 0 2rem; }
+    form { display: flex; gap: 0.5rem; }
+    input {
+      flex: 1;
+      font-size: 1.05rem;
+      padding: 0.8rem 1rem;
+      border-radius: 10px;
+      border: 1px solid #2c2c33;
+      background: #1a1a20;
+      color: inherit;
+    }
+    input:focus { outline: 2px solid #7c6cff; border-color: transparent; }
+    button {
+      font-size: 1rem;
+      padding: 0 1.2rem;
+      border-radius: 10px;
+      border: none;
+      background: #7c6cff;
+      color: #fff;
+      cursor: pointer;
+    }
+    button:hover { background: #6a59f0; }
+    .results { margin-top: 2.5rem; }
+    .results .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+    }
+    .results h2 { font-size: 1.1rem; font-weight: 500; color: #9a9aa3; margin: 0; }
+    .results h3 {
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #6b6b74;
+      margin: 1.5rem 0 0;
+    }
+    .results button { padding: 0.5rem 1rem; }
+    ul {
+      list-style: none;
+      padding: 0;
+      margin: 0.6rem 0 0;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+      gap: 0.6rem;
+    }
+    a.site {
+      display: block;
+      padding: 0.9rem 1rem;
+      background: #1a1a20;
+      border: 1px solid #2c2c33;
+      border-radius: 10px;
+      color: inherit;
+      text-decoration: none;
+    }
+    a.site:hover { border-color: #7c6cff; }
+    .hint { color: #6b6b74; font-size: 0.85rem; margin-top: 1.2rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>sfx <span class="accent">zzzone</span></h1>
+    <p class="sub">One search, {{ site_count }} sound-effect sites.</p>
+    <form action="/" method="get">
+      <input name="q" value="{{ q }}" placeholder="door slam, whoosh, rain on tent…" autofocus>
+      <button type="submit">Search</button>
+    </form>
+    {% if groups %}
+    <section class="results">
+      <div class="row">
+        <h2>“{{ q }}”</h2>
+        <button id="open-all" type="button">Open all ↗</button>
+      </div>
+      {% for label, sites in groups %}
+      <h3>{{ label }}</h3>
+      <ul>
+        {% for name, url in sites %}
+        <li><a class="site" href="{{ url }}" target="_blank" rel="noopener">{{ name }}</a></li>
+        {% endfor %}
+      </ul>
+      {% endfor %}
+      <p class="hint">“Open all” needs pop-ups allowed for this page.</p>
+    </section>
+    <script>
+      document.getElementById("open-all").addEventListener("click", () => {
+        for (const a of document.querySelectorAll("a.site")) {
+          window.open(a.href, "_blank", "noopener");
+        }
+      });
+    </script>
+    {% endif %}
+    <script>
+      // Press / anywhere to jump back to the search box.
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "/" && document.activeElement.tagName !== "INPUT") {
+          event.preventDefault();
+          document.querySelector("input[name=q]").focus();
+        }
+      });
+    </script>
+  </main>
+</body>
+</html>

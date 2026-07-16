@@ -1,0 +1,6 @@
+# Normalize line endings: LF in the repo and on checkout, except Windows batch files.
+* text=auto eol=lf
+*.cmd text eol=crlf
+
+# The sh wrapper must stay executable on unix checkouts.
+peter text eol=lf

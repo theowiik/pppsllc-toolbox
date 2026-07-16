@@ -1,0 +1,19 @@
+# python
+__pycache__/
+*.py[cod]
+.venv/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# local downloads / conversions (docker mounts ./data)
+/data/
+
+# local env / secrets (docker compose auto-loads .env)
+.env
+
+# os cruft
+.DS_Store
+Thumbs.db
+desktop.ini
