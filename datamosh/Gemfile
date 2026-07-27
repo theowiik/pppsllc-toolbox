@@ -1,0 +1,11 @@
+# frozen_string_literal: true
+
+source "https://rubygems.org"
+
+# Battle-tested AVI parser/rewriter for glitch art; does the actual frame surgery.
+gem "aviglitch", "~> 0.2.2"
+
+group :development do
+  gem "minitest", "~> 5.25"
+  gem "rake", "~> 13.0"
+end

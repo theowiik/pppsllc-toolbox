@@ -1,0 +1,63 @@
+#!/usr/bin/env sh
+# Run the Dockerized datamosh CLI. Works from anywhere; put input videos in
+# <repo>/data and refer to them by name - moshed files land there too.
+#
+#   ./mosh clip.mp4
+#   ./mosh clip.mp4 --range 120..480 --keep-avi
+#
+# The container can only see one folder. Pass a full path to a file or folder
+# and that folder is mounted automatically, so this works as typed:
+#
+#   ./mosh ~/Videos/clip.mp4
+#
+# --data <dir> does the same thing explicitly, for when there is no path to go on.
+
+# The absolute path of the folder ARG lives in, or nothing if ARG is not a path here.
+folder_of() {
+    case $1 in
+        /* | [A-Za-z]:[\\/]*) ;;
+        *) return ;;
+    esac
+    if [ -d "$1" ]; then
+        (cd "$1" && pwd)
+    elif [ -f "$1" ]; then
+        (cd "$(dirname "$1")" && pwd)
+    fi
+}
+
+mount=
+if [ "$1" = "--data" ]; then
+    [ -d "$2" ] || { echo "mosh: no such directory: $2" >&2; exit 1; }
+    mount=$(cd "$2" && pwd)
+    shift 2
+else
+    for arg do
+        folder=$(folder_of "$arg")
+        [ -n "$folder" ] || continue
+        if [ -z "$mount" ]; then
+            mount=$folder
+        elif [ "$mount" != "$folder" ]; then
+            echo "mosh: $mount and $folder are different folders and the container" >&2
+            echo "mosh: only sees one. Work on one folder at a time." >&2
+            exit 1
+        fi
+    done
+    # Those paths mean nothing inside the container, so say them the way it will.
+    if [ -n "$mount" ]; then
+        echo "mosh: working in $mount" >&2
+        count=$#
+        while [ "$count" -gt 0 ]; do
+            arg=$1
+            shift
+            if [ -d "$arg" ] && [ "$(folder_of "$arg")" = "$mount" ]; then
+                arg=.
+            elif [ -f "$arg" ] && [ "$(folder_of "$arg")" = "$mount" ]; then
+                arg=$(basename "$arg")
+            fi
+            set -- "$@" "$arg"
+            count=$((count - 1))
+        done
+    fi
+fi
+[ -n "$mount" ] && export TOOLBOX_DATA="$mount"
+exec docker compose -f "$(dirname "$0")/docker-compose.yml" run --rm --build datamosh "$@"

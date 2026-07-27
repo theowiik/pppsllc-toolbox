@@ -7,6 +7,10 @@ dist/
 .pytest_cache/
 .ruff_cache/
 
+# ruby (datamosh)
+.bundle/
+vendor/bundle/
+
 # local downloads / conversions (docker mounts ./data)
 /data/
 

@@ -11,6 +11,8 @@ import typer
 from peter_cli import compress as compress_
 from peter_cli import convert as convert_
 from peter_cli import gif as gif_
+from peter_cli import img as img_
+from peter_cli import img_convert as img_convert_
 from peter_cli import lofi as lofi_
 from peter_cli import trim as trim_
 from peter_cli import yt
@@ -19,11 +21,16 @@ from peter_cli.errors import ToolboxError
 app = typer.Typer(
     no_args_is_help=True,
     context_settings={"help_option_names": ["-h", "--help"]},
-    help="PPPS LLC toolbox: download, convert, trim and mangle audio/video.",
+    rich_markup_mode="rich",
+    help=(
+        "The PPPS LLC media lab: download, convert, compress, trim and mangle "
+        "your audio/video until it behaves."
+    ),
+    epilog="Tip: every command is a tiny machine. Feed it a file and let it cook.",
 )
 yt_app = typer.Typer(
     no_args_is_help=True,
-    help="Download from YouTube (or any yt-dlp supported site).",
+    help="The internet vacuum cleaner: download from YouTube or any yt-dlp supported site.",
 )
 app.add_typer(yt_app, name="yt")
 
@@ -37,9 +44,14 @@ def _run[T](action: Callable[[], T]) -> T:
         raise typer.Exit(code=1) from exc
 
 
+def _ok(message: str) -> None:
+    """Print a compact, recognizable success marker for terminal output."""
+    typer.secho(f"[OK] {message}", fg=typer.colors.GREEN)
+
+
 def _version_callback(value: bool) -> None:
     if value:
-        typer.echo(pkg_version("peter_cli"))
+        typer.echo(f"peter-cli {pkg_version('peter_cli')} // media lab online")
         raise typer.Exit()
 
 
@@ -85,6 +97,17 @@ def _out_dir(out: Path | None) -> Path:
     return out_dir
 
 
+def _check_batch_out(input_files: list[Path], out: Path | None) -> None:
+    """Several inputs can't share one output file, so --out has to be a directory then."""
+    if len(input_files) > 1 and out is not None and not out.is_dir():
+        typer.secho(
+            "error: with multiple inputs, --out must be an existing directory.",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(code=2)
+
+
 @yt_app.command("mp3")
 def yt_mp3(
     url: Annotated[str, typer.Argument(help="Video (or playlist) URL.")],
@@ -92,7 +115,7 @@ def yt_mp3(
 ) -> None:
     """Download the audio of URL as mp3."""
     _run(lambda: yt.download(url, yt.mp3_opts(_out_dir(out))))
-    typer.secho("done", fg=typer.colors.GREEN)
+    _ok("audio extracted. The internet has been vacuumed.")
 
 
 @yt_app.command("mp4")
@@ -105,7 +128,7 @@ def yt_mp4(
 ) -> None:
     """Download URL as mp4 video."""
     _run(lambda: yt.download(url, yt.mp4_opts(_out_dir(out), max_height)))
-    typer.secho("done", fg=typer.colors.GREEN)
+    _ok("video captured. The pixels are secured.")
 
 
 @app.command()
@@ -121,16 +144,10 @@ def convert(
     force: Force = False,
 ) -> None:
     """Convert audio/video files to another format (anything ffmpeg can do)."""
-    if len(input_files) > 1 and out is not None and not out.is_dir():
-        typer.secho(
-            "error: with multiple inputs, --out must be an existing directory.",
-            fg=typer.colors.RED,
-            err=True,
-        )
-        raise typer.Exit(code=2)
+    _check_batch_out(input_files, out)
     for input_file in input_files:
         output = _run(lambda f=input_file: convert_.convert(f, to, out=out, force=force))
-        typer.secho(f"wrote {output}", fg=typer.colors.GREEN)
+        _ok(f"converted -> {output}")
 
 
 @app.command()
@@ -160,7 +177,161 @@ def compress(
     output = _run(
         lambda: compress_.compress(input_file, target=target, crf=crf, out=out, force=force)
     )
-    typer.secho(f"wrote {output}", fg=typer.colors.GREEN)
+    _ok(f"compressed -> {output}")
+
+
+def _show_estimates(input_file: Path, to: str | None) -> None:
+    """Print what every preset would do to INPUT_FILE, without writing anything."""
+    info, fmt, rows = _run(lambda: img_.preview(input_file, to=to))
+    size = img_.human_size(input_file.stat().st_size)
+    typer.secho(f"{input_file}  {info.width}x{info.height}, {size} → {fmt}", bold=True)
+    for row in rows:
+        typer.echo(
+            f"  {row.name:<9} {f'{row.width}x{row.height}':<12}"
+            f" {'~' + img_.human_size(row.size):>9}  {row.preset.blurb}"
+        )
+    typer.secho("  estimates assume a photo; flat graphics come out smaller.", dim=True)
+
+
+@app.command()
+def img(
+    input_files: Annotated[
+        list[Path],
+        typer.Argument(exists=True, dir_okay=False, readable=True, help="The image(s) to shrink."),
+    ],
+    preset: Annotated[
+        str,
+        typer.Option(
+            "--preset", "-p",
+            help=f"How hard to squeeze: {', '.join(img_.PRESETS)} (see --estimate).",
+        ),
+    ] = img_.DEFAULT_PRESET,
+    to: Annotated[
+        str | None,
+        typer.Option(
+            "--to", "-t",
+            help="Output format: jpg or webp (default: jpg, or webp if the image has alpha).",
+        ),
+    ] = None,
+    quality: Annotated[
+        int | None,
+        typer.Option(
+            "--quality", "-q", min=1, max=100,
+            help="Override the preset's quality: higher = better and bigger.",
+        ),
+    ] = None,
+    max_dim: Annotated[
+        int | None,
+        typer.Option(
+            "--max-dim", "-m", min=0,
+            help="Override the preset's cap on the longest edge in px; 0 keeps full size.",
+        ),
+    ] = None,
+    estimate: Annotated[
+        bool,
+        typer.Option("--estimate", help="Show the size of every preset and write nothing."),
+    ] = False,
+    out: OutPath = None,
+    force: Force = False,
+) -> None:
+    """Compress images (writes <name>.compressed.jpg), with presets from tiny to pristine."""
+    _check_batch_out(input_files, out)
+    for input_file in input_files:
+        if estimate:
+            _show_estimates(input_file, to)
+            continue
+        before = input_file.stat().st_size
+        output = _run(
+            lambda f=input_file: img_.compress(
+                f, preset=preset, to=to, quality=quality, max_dim=max_dim, out=out, force=force
+            )
+        )
+        delta = img_.size_delta(before, output.stat().st_size)
+        _ok(f"squeezed -> {output}  {delta}")
+
+
+def _require_dir(directory: Path) -> None:
+    """Check the folder exists, explaining the Docker mount when that is the likely cause."""
+    if directory.is_dir():
+        return
+    hint = ""
+    if os.environ.get("PETER_CLI_IN_DOCKER"):
+        hint = (
+            " Only the mounted folder is visible in Docker - pass the full path to the "
+            "./peter wrapper and it mounts that folder for you."
+        )
+    raise ToolboxError(f"{directory} is not a directory.{hint}")
+
+
+def _show_conflicts(plan: img_convert_.Plan) -> None:
+    """Name the images left alone because their output would land on an existing file."""
+    for source, target in plan.conflicts:
+        typer.secho(
+            f"  skipping {source.name}: {target.name} already exists",
+            fg=typer.colors.YELLOW,
+        )
+
+
+def _show_plan(plan: img_convert_.Plan, directory: Path, fmt: str) -> None:
+    """Spell out what the conversion is about to replace, before anything is touched."""
+    typer.secho(
+        f"[PLAN] This replaces {len(plan.convert)} image(s) in {directory} with {fmt} versions "
+        "- the originals are deleted:",
+        bold=True, fg=typer.colors.CYAN,
+    )
+    for source, _ in plan.convert:
+        typer.echo(f"  {source.relative_to(directory)}")
+    _show_conflicts(plan)
+    if plan.skipped:
+        typer.echo(f"  {len(plan.skipped)} file(s) already {fmt}, left alone")
+    if fmt == "jpg":
+        typer.secho("  note: transparency is lost when converting to jpg.", dim=True)
+
+
+@app.command("img-convert")
+def img_convert(
+    directory: Annotated[
+        Path,
+        typer.Argument(file_okay=False, readable=True, help="The folder of images to convert."),
+    ],
+    to: Annotated[
+        str, typer.Option("--to", "-t", help="Target format: jpg, webp, png or heic.")
+    ],
+    quality: Annotated[
+        int,
+        typer.Option("--quality", "-q", min=1, max=100, help="Quality for jpg/webp output."),
+    ] = img_convert_.DEFAULT_QUALITY,
+    recursive: Annotated[
+        bool, typer.Option("--recursive", "-r", help="Include images in subfolders too.")
+    ] = False,
+    force: Annotated[
+        bool, typer.Option("--force", "-f", help="Skip the confirmation prompt.")
+    ] = False,
+) -> None:
+    """Convert every image in a folder to one format, replacing the originals."""
+    _run(lambda: _require_dir(directory))
+    fmt = _run(lambda: img_convert_.convert_format(to))
+    plan = img_convert_.build_plan(directory, fmt, recursive=recursive)
+    if not plan.convert:
+        _show_conflicts(plan)
+        already = f"; {len(plan.skipped)} already {fmt}" if plan.skipped else ""
+        typer.echo(f"nothing to convert in {directory}{already}.")
+        return
+    _show_plan(plan, directory, fmt)
+    if not force:
+        typer.confirm("Replace them?", default=False, abort=True)
+    failed = 0
+    for source, target in plan.convert:
+        try:
+            img_convert_.convert_image(source, target, quality)
+        except ToolboxError as exc:
+            typer.secho(f"error: {source.name}: {exc}", fg=typer.colors.RED, err=True)
+            failed += 1
+            continue
+        _ok(f"{source.name} -> {target.name}")
+    if failed:
+        typer.secho(f"{failed} file(s) failed and were left as they were.", fg=typer.colors.RED)
+        raise typer.Exit(code=1)
 
 
 @app.command()
@@ -176,7 +347,7 @@ def trim(
 ) -> None:
     """Cut a clip out of an audio/video file (writes <name>.trim.<ext>)."""
     output = _run(lambda: trim_.trim(input_file, start=start, end=end, out=out, force=force))
-    typer.secho(f"wrote {output}", fg=typer.colors.GREEN)
+    _ok(f"trimmed -> {output}")
 
 
 @app.command()
@@ -203,14 +374,16 @@ def gif(
             input_file, start=start, end=end, width=width, fps=fps, out=out, force=force
         )
     )
-    typer.secho(f"wrote {output}", fg=typer.colors.GREEN)
+    _ok(f"animated -> {output}")
 
 
 @app.command()
 def lofi(
-    input_file: Annotated[
+    input_path: Annotated[
         Path,
-        typer.Argument(exists=True, dir_okay=False, readable=True, help="The audio file to ruin."),
+        typer.Argument(
+            exists=True, readable=True, help="The audio file - or folder of them - to ruin."
+        ),
     ],
     intensity: Annotated[
         int,
@@ -219,9 +392,28 @@ def lofi(
             help="How degraded, from 1 (mild) to 10 (barely audio).",
         ),
     ] = 7,
+    recursive: Annotated[
+        bool,
+        typer.Option("--recursive", "-r", help="For a folder, include audio in subfolders too."),
+    ] = False,
     out: OutPath = None,
     force: Force = False,
 ) -> None:
-    """Make an audio file sound awful on purpose (mono, bit-crushed, muffled mp3)."""
-    output = _run(lambda: lofi_.lofi(input_file, out=out, intensity=intensity, force=force))
-    typer.secho(f"wrote {output}", fg=typer.colors.GREEN)
+    """Make audio sound awful on purpose (mono, bit-crushed, muffled mp3).
+
+    Given a folder, every audio file in it is degraded into lofi.<name>.mp3; the
+    lofi.* files from an earlier run are left alone."""
+    input_files = _run(lambda: lofi_.collect_inputs(input_path, recursive))
+    _check_batch_out(input_files, out)
+    failed = 0
+    for input_file in input_files:
+        try:
+            output = lofi_.lofi(input_file, out=out, intensity=intensity, force=force)
+        except ToolboxError as exc:
+            where = f"{input_file.name}: " if len(input_files) > 1 else ""
+            typer.secho(f"error: {where}{exc}", fg=typer.colors.RED, err=True)
+            failed += 1
+            continue
+        _ok(f"ruined -> {output}")
+    if failed:
+        raise typer.Exit(code=1)

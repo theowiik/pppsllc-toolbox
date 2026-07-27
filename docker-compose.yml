@@ -29,4 +29,15 @@ services:
     build: ./peter-cli
     profiles: ["cli"] # keeps `docker compose up` from starting it
     volumes:
-      - ./data:/data
+      # TOOLBOX_DATA points /data at a folder outside the repo: `./peter --data <dir>`.
+      - ${TOOLBOX_DATA:-./data}:/data
+
+  # Datamosh CLI - blank I-frames so scenes smear into each other.
+  # Use the ./mosh wrapper, or the long form:
+  #   docker compose run --rm datamosh clip.mp4
+  datamosh:
+    build: ./datamosh
+    profiles: ["cli"] # keeps `docker compose up` from starting it
+    volumes:
+      # TOOLBOX_DATA points /data at a folder outside the repo: `./mosh --data <dir>`.
+      - ${TOOLBOX_DATA:-./data}:/data

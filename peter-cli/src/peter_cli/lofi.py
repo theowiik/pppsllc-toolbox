@@ -9,6 +9,23 @@ from peter_cli.ffmpeg import run_ffmpeg
 # mp3 only supports a fixed set of sample rates; pick from the low end.
 _SAMPLE_RATES = [16000, 11025, 8000]
 
+# What a folder run picks up. Video is left out: pointed at one file the command happily
+# rips its audio, but sweeping a folder shouldn't silently turn everyone's videos into mp3s.
+AUDIO_SUFFIXES = frozenset(
+    {"mp3", "wav", "flac", "m4a", "aac", "ogg", "oga", "opus", "wma", "aiff", "aif", "alac"}
+)
+# What this command writes: lofi.<name>.mp3. The prefix leads so the output of a run sorts
+# together and filters with one glob. A folder run skips files that already match, or a second
+# pass would degrade its own output into lofi.lofi.song.mp3 - and the third would be silence.
+OUTPUT_PREFIX = "lofi."
+OUTPUT_SUFFIX = ".mp3"
+
+
+def is_output_name(name: str) -> bool:
+    """Whether NAME looks like something an earlier lofi run wrote."""
+    lowered = name.lower()
+    return lowered.startswith(OUTPUT_PREFIX) and lowered.endswith(OUTPUT_SUFFIX)
+
 
 def degradation(intensity: int) -> tuple[int, int, int]:
     """Map intensity 1-10 to (sample rate Hz, crusher bits, mp3 bitrate kbps)."""
@@ -22,7 +39,31 @@ def degradation(intensity: int) -> tuple[int, int, int]:
 
 
 def resolve_output(input_path: Path, out: Path | None) -> Path:
-    return paths.resolve_output(input_path, f"{input_path.stem}.lofi.mp3", out)
+    return paths.resolve_output(
+        input_path, f"{OUTPUT_PREFIX}{input_path.stem}{OUTPUT_SUFFIX}", out
+    )
+
+
+def find_audio(directory: Path, recursive: bool = False) -> list[Path]:
+    """Every audio file in DIRECTORY, sorted, minus anything this command already wrote."""
+    entries = directory.rglob("*") if recursive else directory.glob("*")
+    return sorted(
+        path for path in entries
+        if path.is_file()
+        and path.suffix.lstrip(".").lower() in AUDIO_SUFFIXES
+        and not is_output_name(path.name)
+    )
+
+
+def collect_inputs(input_path: Path, recursive: bool = False) -> list[Path]:
+    """The files a run covers: INPUT_PATH itself, or every audio file inside it."""
+    if not input_path.is_dir():
+        return [input_path]
+    found = find_audio(input_path, recursive)
+    if not found:
+        deep = "" if recursive else " (use --recursive to look in subfolders)"
+        raise ToolboxError(f"No audio files to degrade in {input_path}{deep}.")
+    return found
 
 
 def lofi(
