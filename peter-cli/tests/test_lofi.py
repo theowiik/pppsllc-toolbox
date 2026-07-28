@@ -5,7 +5,16 @@ from pathlib import Path
 import pytest
 
 from peter_cli.errors import ToolboxError
-from peter_cli.lofi import collect_inputs, degradation, find_audio, lofi, resolve_output
+from peter_cli.ffmpeg import probe_duration
+from peter_cli.lofi import (
+    MAX_SEMITONES,
+    collect_inputs,
+    degradation,
+    find_audio,
+    lofi,
+    pitch_filters,
+    resolve_output,
+)
 
 
 def test_degradation_mild_vs_max():
@@ -17,6 +26,28 @@ def test_degradation_rejects_out_of_range():
     for intensity in (0, 11):
         with pytest.raises(ToolboxError):
             degradation(intensity)
+
+
+def test_pitch_filters_octave_up_halves_the_tempo_back():
+    assert pitch_filters(12) == [
+        "aresample=44100", "asetrate=88200", "aresample=44100", "atempo=0.500000",
+    ]
+
+
+def test_pitch_filters_octave_down_doubles_the_tempo_back():
+    assert pitch_filters(-12) == [
+        "aresample=44100", "asetrate=22050", "aresample=44100", "atempo=2.000000",
+    ]
+
+
+def test_pitch_filters_zero_is_no_filters():
+    assert pitch_filters(0) == []
+
+
+def test_pitch_filters_reject_out_of_range():
+    for semitones in (-MAX_SEMITONES - 1, MAX_SEMITONES + 0.5):
+        with pytest.raises(ToolboxError):
+            pitch_filters(semitones)
 
 
 def test_resolve_output_default_next_to_input():
@@ -83,3 +114,18 @@ def test_lofi_wav(tmp_path):
     # a second run without --force must refuse to overwrite
     with pytest.raises(ToolboxError):
         lofi(wav)
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
+@pytest.mark.skipif(shutil.which("ffprobe") is None, reason="ffprobe not installed")
+@pytest.mark.parametrize("pitch", [12, -12])
+def test_lofi_pitch_keeps_the_length(tmp_path, pitch):
+    wav = tmp_path / "tone.wav"
+    subprocess.run(
+        ["ffmpeg", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-y", str(wav)],
+        check=True,
+        capture_output=True,
+    )
+    out = lofi(wav, intensity=1, pitch=pitch)
+    assert out.stat().st_size > 0
+    assert probe_duration(out) == pytest.approx(2, abs=0.2)

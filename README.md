@@ -59,7 +59,7 @@ giant media suite. Pick a job, run one command, get a file back:
 | Batch-normalize images | `peter img-convert` | Replace a folder's images with `jpg`, `webp`, `png` or `heic`, with a safety confirmation |
 | Cut out a moment | `peter trim` | Make an exact audio/video clip with optional start and end bounds |
 | Make it loop | `peter gif` | Produce a palette-optimized GIF with controllable width, fps and time range |
-| Make audio worse on purpose | `peter lofi` | Bit-crush, muffle and mono-ify one file or a whole folder |
+| Make audio worse on purpose | `peter lofi` | Bit-crush, muffle and mono-ify one file or a whole folder, and pitch a voice up or down |
 | Make video worse on purpose | `mosh` | Datamosh scene cuts into glorious predictive-codec soup |
 | Search for sound effects | `sfx zzzone` | Fan one query out to several sound-effect sites in a tiny web UI |
 
@@ -96,6 +96,7 @@ files you want to work on go there first, referred to by bare name:
 ./peter trim song.mp3 -s 0:45 -e 1:30  # cut out a slice
 ./peter gif clip.mp4 -s 2 -e 6         # video → looping GIF
 ./peter lofi song.wav --intensity 10   # degrade audio on purpose (a folder works too)
+./peter lofi voice.wav --pitch -5      # same length, five semitones lower
 ```
 
 The container can only see one folder at a time. **Pass a full path** to a file
@@ -283,6 +284,15 @@ peter-cli lofi song.wav --intensity 3    # gentle: old-radio vibes
 peter-cli lofi song.wav --intensity 10   # maximum: barely audio
 peter-cli lofi tracks/                   # every audio file in the folder
 peter-cli lofi tracks/ -r -o ruined/     # subfolders too, all output in one place
+```
+
+**Pitch a voice** with `--pitch/-p`, in semitones from -12 to 12. The clip keeps
+its original length — only the pitch moves — so it stacks with `--intensity`:
+
+```sh
+peter-cli lofi voice.wav --pitch 12      # an octave up: chipmunk
+peter-cli lofi voice.wav --pitch -12     # an octave down: demon
+peter-cli lofi voice.wav -p -3 -i 2      # slightly lower, barely degraded
 ```
 
 A folder run writes `lofi.<name>.mp3` beside each original — the prefix leads

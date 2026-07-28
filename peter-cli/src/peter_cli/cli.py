@@ -392,6 +392,14 @@ def lofi(
             help="How degraded, from 1 (mild) to 10 (barely audio).",
         ),
     ] = 7,
+    pitch: Annotated[
+        float,
+        typer.Option(
+            "--pitch", "-p",
+            min=-lofi_.MAX_SEMITONES, max=lofi_.MAX_SEMITONES,
+            help="Shift the pitch by this many semitones, up (+) or down (-), same length.",
+        ),
+    ] = 0,
     recursive: Annotated[
         bool,
         typer.Option("--recursive", "-r", help="For a folder, include audio in subfolders too."),
@@ -401,6 +409,9 @@ def lofi(
 ) -> None:
     """Make audio sound awful on purpose (mono, bit-crushed, muffled mp3).
 
+    --pitch shifts a voice up or down without changing how long it runs: 12 is an
+    octave up (chipmunk), -12 an octave down (demon), 0 leaves it alone.
+
     Given a folder, every audio file in it is degraded into lofi.<name>.mp3; the
     lofi.* files from an earlier run are left alone."""
     input_files = _run(lambda: lofi_.collect_inputs(input_path, recursive))
@@ -408,7 +419,9 @@ def lofi(
     failed = 0
     for input_file in input_files:
         try:
-            output = lofi_.lofi(input_file, out=out, intensity=intensity, force=force)
+            output = lofi_.lofi(
+                input_file, out=out, intensity=intensity, pitch=pitch, force=force
+            )
         except ToolboxError as exc:
             where = f"{input_file.name}: " if len(input_files) > 1 else ""
             typer.secho(f"error: {where}{exc}", fg=typer.colors.RED, err=True)

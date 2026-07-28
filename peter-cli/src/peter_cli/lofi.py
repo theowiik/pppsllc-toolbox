@@ -1,4 +1,6 @@
-"""Degrade an audio file on purpose: mono, bit-crushed, muffled, low-bitrate mp3."""
+"""Degrade an audio file on purpose: mono, bit-crushed, muffled, low-bitrate mp3.
+
+Optionally shifts the pitch on the way through, for a chipmunk or demon-voice take."""
 
 from pathlib import Path
 
@@ -20,6 +22,13 @@ AUDIO_SUFFIXES = frozenset(
 OUTPUT_PREFIX = "lofi."
 OUTPUT_SUFFIX = ".mp3"
 
+# Pitch shifting runs at a fixed working rate so the ratio is known without probing the input:
+# asetrate reinterprets the samples at a different rate (which moves pitch and speed together),
+# aresample puts the rate back, and atempo undoes the speed change so only the pitch moved.
+_PITCH_RATE = 44100
+# One octave either way, which also keeps 1/ratio inside the 0.5-2.0 a single atempo accepts.
+MAX_SEMITONES = 12
+
 
 def is_output_name(name: str) -> bool:
     """Whether NAME looks like something an earlier lofi run wrote."""
@@ -36,6 +45,23 @@ def degradation(intensity: int) -> tuple[int, int, int]:
     bits = round(8 - t * 5)  # 8-bit down to 3-bit
     bitrate = round(48 - t * 40)  # 48 kbps down to 8 kbps
     return rate, bits, bitrate
+
+
+def pitch_filters(semitones: float) -> list[str]:
+    """The filters that shift pitch by SEMITONES, leaving the duration alone."""
+    if not -MAX_SEMITONES <= semitones <= MAX_SEMITONES:
+        raise ToolboxError(
+            f"Pitch must be between -{MAX_SEMITONES} and {MAX_SEMITONES} semitones."
+        )
+    if not semitones:
+        return []
+    ratio = 2 ** (semitones / 12)
+    return [
+        f"aresample={_PITCH_RATE}",
+        f"asetrate={round(_PITCH_RATE * ratio)}",
+        f"aresample={_PITCH_RATE}",
+        f"atempo={1 / ratio:.6f}",
+    ]
 
 
 def resolve_output(input_path: Path, out: Path | None) -> Path:
@@ -67,13 +93,20 @@ def collect_inputs(input_path: Path, recursive: bool = False) -> list[Path]:
 
 
 def lofi(
-    input_path: Path, out: Path | None = None, intensity: int = 7, force: bool = False
+    input_path: Path,
+    out: Path | None = None,
+    intensity: int = 7,
+    pitch: float = 0,
+    force: bool = False,
 ) -> Path:
     rate, bits, bitrate = degradation(intensity)
+    # Pitch first, so the crush artifacts land at the final pitch instead of being shifted too.
+    filter_chain = pitch_filters(pitch)
     output = resolve_output(input_path, out)
     paths.ensure_writable(output, force)
     filters = ",".join(
         [
+            *filter_chain,
             "highpass=f=250",  # gut the low end, like a tiny busted speaker
             f"lowpass=f={round(rate * 0.45)}",  # keep the cutoff under the new Nyquist
             f"acrusher=bits={bits}:mode=log:aa=0.5",

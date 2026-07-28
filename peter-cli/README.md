@@ -16,7 +16,7 @@ that hides what it is doing.
 | Convert an image folder | `peter-cli img-convert <folder> --to <format>` | Replaces originals after confirmation |
 | Cut a clip | `peter-cli trim <file>` | Exact start/end clip |
 | Make a GIF | `peter-cli gif <video>` | Looping, palette-optimized GIF |
-| Ruin audio | `peter-cli lofi <file-or-folder>` | Intentionally bad mp3 |
+| Ruin audio | `peter-cli lofi <file-or-folder>` | Intentionally bad mp3, optionally pitch-shifted |
 
 Every command prints a compact `[OK]` status when it finishes. Destructive
 batch work starts with a `[PLAN]`, and failures stay visible as `error:` lines,
@@ -41,6 +41,7 @@ peter-cli trim song.mp3 -s 0:45 -e 1:30 # writes song.trim.mp3
 peter-cli gif clip.mp4 -s 2 -e 6        # writes clip.gif (480px wide, 12 fps)
 peter-cli lofi song.wav                 # writes lofi.song.mp3, degraded on purpose
 peter-cli lofi song.wav --intensity 10  # 1 = mild, 10 = barely audio
+peter-cli lofi voice.wav --pitch 12     # an octave up, same length (-12 = an octave down)
 peter-cli lofi tracks/ -r               # ruin every audio file in a folder
 ```
 
@@ -94,6 +95,8 @@ peter-cli lofi tracks/ -r               # ruin every audio file in a folder
   Video is skipped in folder mode — a single video file still works — and so
   are the `lofi.*` files from an earlier run, so re-running can't stack the damage. One bad file
   doesn't stop the rest; the run just exits non-zero at the end.
+  `--pitch/-p <semitones>` (-12 to 12) shifts a voice up or down on the way
+  through, keeping the original length: 12 is chipmunk, -12 is demon.
 - Every command that writes a file takes `--out/-o` and refuses to overwrite
   unless you pass `--force/-f`.
 
