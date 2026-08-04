@@ -54,3 +54,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose --profile cli build
+
+  # Push multi-arch images to GHCR on main, so the install scripts and bare
+  # `docker run` one-liners have something to pull without cloning the repo.
+  # One-time setup after the first push: flip each package to Public in the
+  # GitHub UI (profile -> Packages -> package settings), or anonymous pulls 404.
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, test-datamosh]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [peter-cli, sfx-zzzone, datamosh]
+    steps:
+      - uses: actions/checkout@v4
+      # arm64 is built under QEMU emulation - slower, but covers Apple Silicon.
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./${{ matrix.project }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/${{ matrix.project }}:latest
+            ghcr.io/${{ github.repository }}/${{ matrix.project }}:sha-${{ github.sha }}
+          # Links the package to this repo on the GHCR page.
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=${{ matrix.project }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.project }}

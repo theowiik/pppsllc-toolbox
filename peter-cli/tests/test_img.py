@@ -1,15 +1,19 @@
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
+import peter_cli.img as img_module
 from peter_cli.errors import ToolboxError
 from peter_cli.ffmpeg import ImageInfo
 from peter_cli.img import (
     PRESETS,
+    collect_inputs,
     compress,
     encode_args,
     estimates,
+    find_images,
     get_preset,
     has_alpha,
     human_size,
@@ -78,6 +82,36 @@ def test_output_format_rejects_other_formats():
         output_format("gif", "yuv420p")
 
 
+def test_find_images_skips_other_files_and_compressed_outputs(tmp_path):
+    for name in ("a.jpg", "b.PNG", "c.compressed.webp", "notes.txt", "clip.mp4"):
+        (tmp_path / name).touch()
+    assert [path.name for path in find_images(tmp_path)] == ["a.jpg", "b.PNG"]
+
+
+def test_collect_inputs_expands_directories_and_deduplicates(tmp_path):
+    image = tmp_path / "a.jpg"
+    image.touch()
+    assert collect_inputs([tmp_path, image]) == [image]
+
+
+def test_collect_inputs_rejects_empty_directory(tmp_path):
+    with pytest.raises(ToolboxError, match="No images"):
+        collect_inputs([tmp_path])
+
+
+def test_compress_creates_subfolder_before_resolving_output(tmp_path, monkeypatch):
+    source = tmp_path / "photo.png"
+    source.touch()
+    captured: list[str] = []
+    monkeypatch.setattr(img_module, "probe_image", lambda _: ImageInfo(640, 480, "rgb24"))
+    monkeypatch.setattr(img_module, "run_ffmpeg", lambda args, stats: captured.extend(args))
+
+    output = compress(source, subfolder=Path("compressed"))
+
+    assert output == tmp_path / "compressed" / "photo.compressed.jpg"
+    assert captured[-1] == str(output)
+
+
 @pytest.mark.parametrize("pix_fmt", ["rgba", "yuva420p", "ya8", "pal8"])
 def test_has_alpha(pix_fmt):
     assert has_alpha(pix_fmt)
@@ -133,6 +167,14 @@ def test_compress_to_webp_keeps_full_size(tmp_path):
     src = _image(tmp_path / "photo.png", size="800x600")
     out = compress(src, preset="pristine", to="webp")
     assert out == tmp_path / "photo.compressed.webp"
+    assert out.stat().st_size > 0
+
+
+@pytest.mark.skipif(not _FFMPEG, reason="ffmpeg/ffprobe not installed")
+def test_compress_writes_to_a_subfolder(tmp_path):
+    src = _image(tmp_path / "photo.png")
+    out = compress(src, subfolder=Path("compressed"))
+    assert out == tmp_path / "compressed" / "photo.compressed.jpg"
     assert out.stat().st_size > 0
 
 

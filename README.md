@@ -23,6 +23,9 @@ The 10-second version (needs only [Docker](https://www.docker.com/)):
 docker compose up -d sfx-zzzone                        # http://localhost:8000
 ```
 
+No repo at all? The images are public — one `docker run` line works on any
+machine, see [Quick start (Docker)](#quick-start-docker).
+
 - [What's inside](#whats-inside)
 - [Feature map](#feature-map)
 - [Quick start (Docker)](#quick-start-docker)
@@ -78,8 +81,30 @@ giant media suite. Pick a job, run one command, get a file back:
 
 ## Quick start (Docker)
 
-The only prerequisite is Docker — ffmpeg and everything else is baked into the
-images, and the first run builds them automatically.
+### Run anywhere (no clone)
+
+CI publishes the images to public GHCR packages on every merge to main, so
+any machine with [Docker](https://docs.docker.com/get-docker/) runs the tools
+with one explicit command — no clone, no install, no account. The same line
+works in bash, zsh and PowerShell; `${PWD}` mounts the folder you're standing
+in, and files are read and written right there (cmd.exe users: `%cd%`):
+
+```sh
+docker run --rm -it -v "${PWD}:/data" ghcr.io/theowiik/pppsllc-toolbox/peter-cli --help
+docker run --rm -it -v "${PWD}:/data" ghcr.io/theowiik/pppsllc-toolbox/peter-cli yt mp3 "https://www.youtube.com/watch?v=..."
+docker run --rm -it -v "${PWD}:/data" ghcr.io/theowiik/pppsllc-toolbox/peter-cli convert clip.mov --to mp4
+docker run --rm -it -v "${PWD}:/data" ghcr.io/theowiik/pppsllc-toolbox/datamosh clip.mp4
+docker run -d -p 8000:8000 --restart unless-stopped ghcr.io/theowiik/pppsllc-toolbox/sfx-zzzone   # http://localhost:8000
+```
+
+On native Linux, add `--user "$(id -u):$(id -g)" -e HOME=/tmp` so the output
+files belong to you instead of root. Update a tool with
+`docker pull ghcr.io/theowiik/pppsllc-toolbox/<name>`.
+
+### From a clone
+
+Also only Docker — ffmpeg and everything else is baked into the images, and
+the first run builds them automatically.
 
 **🛠️ peter-cli** — use the `peter` wrapper (Windows: `.\peter`, elsewhere:
 `./peter`). It exchanges files through `./data`: downloads land there, and

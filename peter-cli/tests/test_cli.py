@@ -55,6 +55,13 @@ def test_img_rejects_unknown_preset(tmp_path):
     assert "preset" in result.output
 
 
+def test_img_rejects_directory_without_images(tmp_path):
+    (tmp_path / "notes.txt").touch()
+    result = runner.invoke(app, ["img", str(tmp_path)])
+    assert result.exit_code == 1
+    assert "No images" in result.output
+
+
 @pytest.mark.skipif(shutil.which("ffprobe") is None, reason="ffmpeg not installed")
 def test_img_estimate_writes_nothing(tmp_path):
     image = tmp_path / "photo.png"
@@ -70,6 +77,22 @@ def test_img_estimate_writes_nothing(tmp_path):
     for preset in ("pristine", "medium", "tiny"):
         assert preset in result.output
     assert list(tmp_path.iterdir()) == [image]
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
+def test_img_compresses_a_directory_into_a_subfolder(tmp_path):
+    for name in ("a.png", "b.png"):
+        subprocess.run(
+            ["ffmpeg", "-f", "lavfi", "-i", "testsrc=size=320x240", "-frames:v", "1",
+             "-y", str(tmp_path / name)],
+            check=True,
+            capture_output=True,
+        )
+    result = runner.invoke(app, ["img", str(tmp_path), "--subfolder", "compressed"])
+    assert result.exit_code == 0
+    assert sorted(path.name for path in (tmp_path / "compressed").iterdir()) == [
+        "a.compressed.jpg", "b.compressed.jpg",
+    ]
 
 
 def test_img_convert_warns_and_aborts_on_no(tmp_path):

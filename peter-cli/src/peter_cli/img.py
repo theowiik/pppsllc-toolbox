@@ -32,6 +32,7 @@ PRESETS: dict[str, Preset] = {
 DEFAULT_PRESET = "medium"
 
 FORMATS = ("jpg", "webp")
+IMAGE_SUFFIXES = frozenset({"jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff"})
 # libwebp lands roughly a third under mjpeg at the same quality.
 _WEBP_FACTOR = 0.7
 # Pixel formats that carry alpha, so jpeg would silently drop it. pal8 may (PNG tRNS).
@@ -64,6 +65,37 @@ def normalize_format(name: str) -> str:
     """A format or file suffix as a bare lower-case name; jpeg is jpg and heif is heic."""
     fmt = name.lstrip(".").lower()
     return {"jpeg": "jpg", "heif": "heic"}.get(fmt, fmt)
+
+
+def is_compressed_name(name: str) -> bool:
+    """Whether NAME looks like an output from this command."""
+    return Path(name).stem.lower().endswith(".compressed")
+
+
+def find_images(directory: Path) -> list[Path]:
+    """Every top-level supported image in DIRECTORY, minus this command's outputs."""
+    return sorted(
+        path for path in directory.glob("*")
+        if path.is_file()
+        and normalize_format(path.suffix) in IMAGE_SUFFIXES
+        and not is_compressed_name(path.name)
+    )
+
+
+def collect_inputs(input_paths: list[Path]) -> list[Path]:
+    """Expand folder inputs into their top-level images, keeping explicitly named files."""
+    files: list[Path] = []
+    seen: set[Path] = set()
+    for input_path in input_paths:
+        candidates = find_images(input_path) if input_path.is_dir() else [input_path]
+        if input_path.is_dir() and not candidates:
+            raise ToolboxError(f"No images to compress in {input_path}.")
+        for path in candidates:
+            resolved = path.resolve()
+            if resolved not in seen:
+                seen.add(resolved)
+                files.append(path)
+    return files
 
 
 def output_format(to: str | None, pix_fmt: str) -> str:
@@ -161,6 +193,7 @@ def compress(
     to: str | None = None,
     quality: int | None = None,
     max_dim: int | None = None,
+    subfolder: Path | None = None,
     out: Path | None = None,
     force: bool = False,
 ) -> Path:
@@ -168,6 +201,15 @@ def compress(
     chosen = get_preset(preset)
     info = probe_image(input_path)
     fmt = output_format(to, info.pix_fmt)
+    if subfolder is not None:
+        if subfolder.is_absolute() or not subfolder.parts or ".." in subfolder.parts:
+            raise ToolboxError("--subfolder must be a relative folder name.")
+        if out is not None and not out.is_dir():
+            raise ToolboxError("--subfolder requires --out to be an existing directory.")
+        out = (input_path.parent if out is None else out) / subfolder
+        # resolve_output treats a nonexistent path as a filename, so create the requested
+        # directory before asking it to place the image within it.
+        out.mkdir(parents=True, exist_ok=True)
     output = paths.resolve_output(input_path, f"{input_path.stem}.compressed.{fmt}", out)
     paths.ensure_writable(output, force)
     run_ffmpeg(

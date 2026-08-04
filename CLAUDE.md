@@ -44,6 +44,8 @@ docker compose watch sfx-zzzone             # dev loop: syncs src/ + restarts on
 
 The `peter-cli` and `datamosh` compose services use the `cli` profile so plain `docker compose up` only starts web services.
 
+Distribution: the `publish` job in `.github/workflows/ci.yml` pushes multi-arch (amd64 + arm64, via QEMU) images of all three projects to `ghcr.io/theowiik/pppsllc-toolbox/<project>` (`:latest` + `:sha-<sha>`) on every push to main, gated on the test jobs. Each package must be flipped to **Public** once in the GitHub UI after its first push, or anonymous pulls 404. The no-clone story is deliberately nothing more than the plain `docker run` one-liners in README's "Run anywhere" section — no install scripts, no wrapper distribution; the owner prefers one explicit command that is identical across OSes.
+
 ## Adding a new tool
 
 - Small and command-shaped → new subcommand in `peter-cli/src/peter_cli/cli.py` with its logic in a new module; raise `ToolboxError` for user-facing failures and reuse the `paths.py`/`ffmpeg.py` helpers.

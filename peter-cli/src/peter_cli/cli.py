@@ -195,9 +195,11 @@ def _show_estimates(input_file: Path, to: str | None) -> None:
 
 @app.command()
 def img(
-    input_files: Annotated[
+    input_paths: Annotated[
         list[Path],
-        typer.Argument(exists=True, dir_okay=False, readable=True, help="The image(s) to shrink."),
+        typer.Argument(
+            exists=True, readable=True, help="The image(s), or a folder of them, to shrink."
+        ),
     ],
     preset: Annotated[
         str,
@@ -227,6 +229,13 @@ def img(
             help="Override the preset's cap on the longest edge in px; 0 keeps full size.",
         ),
     ] = None,
+    subfolder: Annotated[
+        Path | None,
+        typer.Option(
+            "--subfolder", "-s",
+            help="Put outputs in this relative subfolder, keeping their compressed filenames.",
+        ),
+    ] = None,
     estimate: Annotated[
         bool,
         typer.Option("--estimate", help="Show the size of every preset and write nothing."),
@@ -234,7 +243,11 @@ def img(
     out: OutPath = None,
     force: Force = False,
 ) -> None:
-    """Compress images (writes <name>.compressed.jpg), with presets from tiny to pristine."""
+    """Compress images (writes <name>.compressed.jpg), with presets from tiny to pristine.
+
+    A folder processes its top-level images. Use --subfolder to group the outputs inside it.
+    """
+    input_files = _run(lambda: img_.collect_inputs(input_paths))
     _check_batch_out(input_files, out)
     for input_file in input_files:
         if estimate:
@@ -243,7 +256,14 @@ def img(
         before = input_file.stat().st_size
         output = _run(
             lambda f=input_file: img_.compress(
-                f, preset=preset, to=to, quality=quality, max_dim=max_dim, out=out, force=force
+                f,
+                preset=preset,
+                to=to,
+                quality=quality,
+                max_dim=max_dim,
+                subfolder=subfolder,
+                out=out,
+                force=force,
             )
         )
         delta = img_.size_delta(before, output.stat().st_size)
