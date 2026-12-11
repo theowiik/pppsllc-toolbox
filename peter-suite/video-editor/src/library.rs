@@ -4,10 +4,10 @@
 //! A project is a plain folder that holds one or more `.vproj` files plus its media:
 //!
 //! ```text
-//! Holiday/
+//! holiday/
 //!   Holiday.vproj    the timeline (JSON)
-//!   Video/  Photos/  Audio/
-//!   Exports/         renders (not shown in the media pool)
+//!   video/  photos/  audio/
+//!   exports/         renders (not shown in the media pool)
 //! ```
 //!
 //! Everything the project needs is inside the folder and every path in the project file
@@ -20,22 +20,24 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-pub use peter_common::files::{display_path, open_path, reveal, sanitize_file_name, write_atomic};
+pub use peter_common::files::{
+    display_path, folder_name, open_path, reveal, sanitize_file_name, write_atomic,
+};
 
 /// Media folders created in every new project, and the kind of file each one gets on import.
 pub const BINS: [(&str, MediaKind); 3] = [
-    ("Video", MediaKind::Video),
-    ("Photos", MediaKind::Image),
-    ("Audio", MediaKind::Audio),
+    ("video", MediaKind::Video),
+    ("photos", MediaKind::Image),
+    ("audio", MediaKind::Audio),
 ];
 /// Where exports go by default. Not part of the media pool.
-pub const EXPORTS: &str = "Exports";
+pub const EXPORTS: &str = "exports";
 
 pub fn bin_for(kind: MediaKind) -> &'static str {
     BINS.iter()
         .find(|(_, k)| *k == kind)
         .map(|(n, _)| *n)
-        .unwrap_or("Video")
+        .unwrap_or("video")
 }
 
 /// Creates `<parent>/<name>/` with the media folders and an empty `<name>.vproj`.
@@ -45,7 +47,7 @@ pub fn create_project(parent: &Path, name: &str) -> Result<PathBuf> {
     if name.is_empty() {
         bail!("the project needs a name");
     }
-    let dir = parent.join(sanitize_file_name(name));
+    let dir = parent.join(folder_name(name));
     if !project_files_in(&dir).is_empty() {
         bail!("{} already contains a project", dir.display());
     }
@@ -270,7 +272,7 @@ impl Default for Settings {
 }
 
 pub fn default_projects_folder() -> PathBuf {
-    peter_common::files::videos_dir().join("Video Projects")
+    peter_common::files::videos_dir().join("video-projects")
 }
 
 pub fn default_config_dir() -> Option<PathBuf> {
@@ -318,13 +320,13 @@ mod tests {
     fn creates_lists_and_adopts_projects() {
         let lib = temp_dir("lib");
         let file = create_project(&lib, "Holiday: Rome").unwrap();
-        assert_eq!(file, lib.join("Holiday_ Rome").join("Holiday_ Rome.vproj"));
-        for bin in ["Video", "Photos", "Audio", "Exports"] {
-            assert!(lib.join("Holiday_ Rome").join(bin).is_dir(), "{bin}");
+        assert_eq!(file, lib.join("holiday-rome").join("Holiday_ Rome.vproj"));
+        for bin in ["video", "photos", "audio", "exports"] {
+            assert!(lib.join("holiday-rome").join(bin).is_dir(), "{bin}");
         }
         let p = Project::load(&file).unwrap();
         assert_eq!(p.name, "Holiday: Rome");
-        assert_eq!(p.root, lib.join("Holiday_ Rome"));
+        assert_eq!(p.root, lib.join("holiday-rome"));
         assert!(
             create_project(&lib, "Holiday: Rome").is_err(),
             "no overwriting"

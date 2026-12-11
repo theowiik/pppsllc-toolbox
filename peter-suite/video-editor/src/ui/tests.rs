@@ -380,20 +380,20 @@ fn projects_import_copies_and_sync() {
     assert_eq!(h.state().project.name, "Beta");
     assert!(alpha.exists());
 
-    // Importing (as when dropping a file on the window) copies the file into Audio/.
+    // Importing (as when dropping a file on the window) copies the file into audio/.
     let src = testutil::tone();
     h.state_mut().import_paths(vec![src.clone()]);
     wait_for(&mut h, "the copied file in the pool", |s| {
         s.pool
             .iter()
-            .any(|p| p.rel == "Audio/tone.wav" && p.info().is_some())
+            .any(|p| p.rel == "audio/tone.wav" && p.info().is_some())
     });
-    let copied = beta.parent().unwrap().join("Audio").join("tone.wav");
+    let copied = beta.parent().unwrap().join("audio").join("tone.wav");
     assert_eq!(
         std::fs::read(&copied).unwrap(),
         std::fs::read(&src).unwrap()
     );
-    h.state_mut().append_media("Audio/tone.wav");
+    h.state_mut().append_media("audio/tone.wav");
     wait_for(&mut h, "autosave", |s| !s.unsaved);
 
     // Another device edits the project (a sync tool replaces the file): it reloads.
@@ -420,10 +420,10 @@ fn projects_import_copies_and_sync() {
 
     // Media that hasn't synced yet shows as offline, and appears when it arrives.
     std::fs::rename(&copied, copied.with_extension("bak")).unwrap();
-    wait_for(&mut h, "offline media", |s| s.is_offline("Audio/tone.wav"));
+    wait_for(&mut h, "offline media", |s| s.is_offline("audio/tone.wav"));
     std::fs::rename(copied.with_extension("bak"), &copied).unwrap();
     wait_for(&mut h, "media back online", |s| {
-        !s.is_offline("Audio/tone.wav")
+        !s.is_offline("audio/tone.wav")
     });
 }
 

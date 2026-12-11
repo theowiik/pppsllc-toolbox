@@ -8,18 +8,18 @@ Its projects are plain folders, so you can keep them in a synced folder (Syncthi
 ## Projects are folders
 
 ```text
-Holiday/
+holiday/
   Holiday.vproj    the edit: readable JSON (see FORMAT.md)
-  Video/           your clips
-  Photos/          still images
-  Audio/           music and sound
-  Exports/         finished videos
+  video/           your clips
+  photos/          still images
+  audio/           music and sound
+  exports/         finished videos
 ```
 
 - When it starts you get a list of your projects; New project makes the folder above.
-  New projects go to `Video Projects` in your videos folder.
+  New projects go to `video-projects` in your videos folder.
   Click Change Folder… and pick a synced folder to see the same projects on every computer.
-- Import (Ctrl+I, or drop files and folders on the window) copies files into the project, sorted into Video, Photos and Audio.
+- Import (Ctrl+I, or drop files and folders on the window) copies files into the project, sorted into `video`, `photos` and `audio`.
   Files you put in the folder yourself, or that arrive by sync, show up in the media pool on their own.
 - Every path in the project file is relative to the folder, so it opens anywhere, on Linux, macOS or Windows.
 - Changes save automatically a moment after you make them (File ▸ Save Automatically turns it off).

@@ -54,7 +54,7 @@ Audio goes to the default output device through ALSA (PipeWire works through its
 | Ctrl + Z / Ctrl + Y | Undo / redo |
 | F1 | All shortcuts |
 
-Songs are saved to `Music Maker` in your music folder (`~/Music/Music Maker`) by default.
+Songs are saved to `music-maker` in your music folder (`~/Music/music-maker`) by default.
 They are pretty-printed JSON, and a save replaces the file in one step, so a crash never leaves half a song.
 
 ## How it works

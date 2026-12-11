@@ -87,6 +87,23 @@ pub fn sanitize_file_name(name: &str) -> String {
     }
 }
 
+/// A lowercase, hyphen-separated name for a generated directory.
+pub fn folder_name(name: &str) -> String {
+    let lowercase = name.to_lowercase();
+    let slug = lowercase
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    if slug.is_empty() {
+        "untitled".into()
+    } else if sanitize_file_name(&slug) != slug {
+        format!("{slug}-folder")
+    } else {
+        slug
+    }
+}
+
 fn env_dir(var: &str) -> Option<PathBuf> {
     std::env::var_os(var)
         .filter(|v| !v.is_empty())

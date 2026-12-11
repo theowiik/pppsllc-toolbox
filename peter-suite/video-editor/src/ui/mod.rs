@@ -1030,12 +1030,12 @@ impl EditorApp {
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                let base = library::sanitize_file_name(&base);
+                let base = library::folder_name(&base);
                 for (file, sub) in media_files_under(&p) {
                     let kind = media::kind_by_extension(&file).unwrap_or(MediaKind::Video);
                     let mut dest = root.join(library::bin_for(kind)).join(&base);
                     for part in &sub {
-                        dest.push(library::sanitize_file_name(part));
+                        dest.push(library::folder_name(part));
                     }
                     self.importer.copy(file, dest);
                     queued += 1;

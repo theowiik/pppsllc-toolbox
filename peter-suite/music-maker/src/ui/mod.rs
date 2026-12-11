@@ -141,9 +141,9 @@ pub struct App {
     ctx: egui::Context,
 }
 
-/// Where songs are saved by default: `Music Maker` in the music folder, on every OS.
+/// Where songs are saved by default: `music-maker` in the music folder, on every OS.
 pub fn projects_dir() -> PathBuf {
-    peter_common::files::music_dir().join("Music Maker")
+    peter_common::files::music_dir().join("music-maker")
 }
 
 pub fn home_dir() -> PathBuf {
