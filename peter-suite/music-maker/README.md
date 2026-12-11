@@ -1,0 +1,71 @@
+# music-maker
+
+Make music: build beats and songs from drums, synths and samples.
+It is a minimal FL Studio style DAW (digital audio workstation), written in Rust, and part of the [peter suite](../README.md), so it looks and works like the video editor next to it.
+It opens with a demo song: press Space to play it.
+
+## Features
+
+- Channel rack with a 16 step sequencer per channel, mute, pan, volume and mixer routing.
+- Piano roll: draw, move, resize and delete notes, rectangle select, velocity lane, snap, ghost notes, copy and paste, quantize.
+- Playlist: paint patterns onto tracks, move and resize clips (patterns repeat inside longer clips), mute tracks.
+- Pattern and song modes, tempo, swing and a metronome.
+- Instruments:
+  - Synth: 3 oscillators with unison, a 12/24 dB filter, two envelopes, LFO, mono legato with glide.
+  - FM synth: 4 operators, 8 algorithms, feedback.
+  - Pluck: Karplus-Strong string.
+  - Kick, snare, hi-hat and clap drum synths.
+  - Sampler for WAV files.
+  - Presets for the synth, FM synth and pluck.
+- Mixer with 15 inserts and a master: fader, pan, mute, solo, meters, and drive, EQ, filter, compressor, chorus, delay, reverb and limiter on every track.
+- Browser for instruments, projects and sample folders; drag WAV files onto channels.
+- Undo and redo, save and open projects (JSON), export the song to WAV.
+- Play the selected channel from the computer keyboard (Z S X D C ... and Q 2 W 3 E ...).
+
+## Running
+
+With Nix, from `peter-suite/`:
+
+```sh
+nix run .#music-maker        # from the toolbox root: nix run ./peter-suite#music-maker
+```
+
+Or in the development shell:
+
+```sh
+nix develop
+cargo run --release -p music-maker
+```
+
+A project file can be given as an argument: `cargo run --release -p music-maker -- song.json`.
+Audio goes to the default output device through ALSA (PipeWire works through its ALSA plugin).
+
+## Using it
+
+| Key or mouse | Does |
+| --- | --- |
+| Space | Play or stop |
+| F6 / F7 / F8 / F9 | Channel rack, piano roll, browser, mixer |
+| Left click | Draw a note or clip; drag to move, drag the right edge to resize |
+| Right click | Delete (drag to delete several) |
+| Ctrl + drag | Rectangle select |
+| Ctrl + wheel | Zoom |
+| Double click a channel | Open its instrument |
+| Ctrl + Z / Ctrl + Y | Undo / redo |
+| F1 | All shortcuts |
+
+Songs are saved to `Music Maker` in your music folder (`~/Music/Music Maker`) by default.
+They are pretty-printed JSON, and a save replaces the file in one step, so a crash never leaves half a song.
+
+## How it works
+
+- `src/project.rs` is the song as plain data: channels, patterns, playlist and mixer.
+- `src/audio/` is the audio engine.
+  It runs in the cpal callback, never blocks and does not allocate after start.
+  The GUI sends it a copy of the project after every edit through a bounded channel, and the engine sends the old copy back to be freed on the GUI thread.
+  Notes start on the exact sample.
+- `src/ui/` is the egui interface.
+  Every frame it compares the project with the previous frame to record undo steps and to send changes to the engine.
+
+Run the tests with `cargo test -p music-maker`.
+They render the demo song and every instrument offline and check timing, levels and that voices stop.

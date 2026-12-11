@@ -41,6 +41,7 @@ machine, see [Quick start (Docker)](#quick-start-docker).
 | 🛠️ [`peter-cli/`](peter-cli/) | CLI: YouTube → mp3/mp4, convert formats, compress videos and images, trim clips, make GIFs, lo-fi-ify audio | One-off commands (Docker or local) |
 | 🔊 [`sfx-zzzone/`](sfx-zzzone/) | Website: one search box that fans out to many sound-effect sites | Long-running service on <http://localhost:8000> |
 | 🫠 [`datamosh/`](datamosh/) | CLI: datamosh videos — blank I-frames so one scene smears into the next | One-off commands (Docker or local) |
+| 🎬🎹 [`peter-suite/`](peter-suite/) | Desktop apps: Video Editor (cut videos together, like a lightweight DaVinci Resolve, with projects that sync between devices) and Music Maker (make beats and songs, like a minimal FL Studio) | `nix run ./peter-suite#video-editor` or `#music-maker` (Nix) |
 
 Each project is fully independent: its own dependency manifest + lockfile
 (Python projects use [uv](https://docs.astral.sh/uv/), datamosh is Ruby with
@@ -65,6 +66,8 @@ giant media suite. Pick a job, run one command, get a file back:
 | Make audio worse on purpose | `peter lofi` | Bit-crush, muffle and mono-ify one file or a whole folder, and pitch a voice up or down |
 | Make video worse on purpose | `mosh` | Datamosh scene cuts into glorious predictive-codec soup |
 | Search for sound effects | `sfx zzzone` | Fan one query out to several sound-effect sites in a tiny web UI |
+| Edit a video | Video Editor (`peter-suite/`) | Timeline, cuts, transitions, titles, keyframes, export; projects are folders you can sync |
+| Make music | Music Maker (`peter-suite/`) | Channel rack, piano roll, playlist, mixer and built-in synths |
 
 ### Small-tool superpowers
 

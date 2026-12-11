@@ -1,0 +1,136 @@
+# video-editor
+
+Cut videos together: put clips on a timeline, trim them, add transitions, titles and music, animate things with keyframes, and export a finished video.
+It works like a lightweight DaVinci Resolve (what's called a non-linear editor), is written in Rust, and is part of the [peter suite](../README.md), so it looks and works like the music maker next to it.
+
+Its projects are plain folders, so you can keep them in a synced folder (Syncthing, Dropbox, a USB stick) and carry on editing on another computer.
+
+## Projects are folders
+
+```text
+Holiday/
+  Holiday.vproj    the edit: readable JSON (see FORMAT.md)
+  Video/           your clips
+  Photos/          still images
+  Audio/           music and sound
+  Exports/         finished videos
+```
+
+- When it starts you get a list of your projects; New project makes the folder above.
+  New projects go to `Video Projects` in your videos folder.
+  Click Change Folder… and pick a synced folder to see the same projects on every computer.
+- Import (Ctrl+I, or drop files and folders on the window) copies files into the project, sorted into Video, Photos and Audio.
+  Files you put in the folder yourself, or that arrive by sync, show up in the media pool on their own.
+- Every path in the project file is relative to the folder, so it opens anywhere, on Linux, macOS or Windows.
+- Changes save automatically a moment after you make them (File ▸ Save Automatically turns it off).
+- When the project is changed on another computer and the sync comes in, the open editor loads the new version, and Ctrl+Z goes back.
+  If both sides were edited at the same time, Syncthing keeps a conflict copy; the editor shows it and lets you switch to it or delete it.
+- A clip whose file hasn't synced yet shows as Media Offline (red) until the file arrives, and export waits for it.
+- Opening a plain folder of clips (Open Folder…, or `video-editor ~/Videos/trip`) makes it a project in place, without copying anything.
+- Thumbnails, waveforms and your settings stay on each computer, outside the project folder.
+- Save a Copy As… makes a second edit in the same folder that uses the same media.
+
+## Features
+
+- **Timeline** in the style of Resolve's Edit page: video tracks above audio tracks, and a clip with sound lands on both as a linked pair.
+  Drag clips in from the media pool, move them between tracks, trim either edge, cut with the blade (B) or at the playhead (Ctrl+B), ripple delete, copy and paste, snapping, track hide, mute and lock, in and out marks, and unlimited undo.
+- **Transitions**: cross dissolve, dip to black or white, four wipes, two pushes and a zoom.
+  Drop one on a cut; linked audio gets a matching cross-fade.
+  Every clip also has fade handles on its top corners.
+- **Titles** with six fonts, outline, drop shadow and background box, and presets (title, lower third, subtitle, headline).
+- **Keyframes** for zoom, position, rotation, opacity and volume (a slow push-in, a title that slides in, music that ducks under a voice).
+  The diamond next to a value in the inspector adds a keyframe at the playhead; change the value at another frame and it animates between them.
+  Keyframes show as diamonds along the bottom of a clip: click one to jump to it, drag it to move it, right-click it for linear, smooth or hold easing.
+  [ and ] jump between keyframes, and dragging the picture in the viewer moves the clip (adding a keyframe when it is animated).
+- **Playback** in real time with audio, which drives the clock so picture and sound stay in sync.
+- **Export** with FFmpeg's libraries, built in (no separate ffmpeg program needed): H.264 or H.265 on the graphics card when there is one (NVIDIA NVENC, Apple VideoToolbox, AMD AMF, Intel Quick Sync), x264, x265, AV1 or ProRes, in three quality levels, at several sizes, for the whole timeline or the in/out range.
+  Only the encoders that work on your computer are offered.
+
+## Running
+
+With Nix, from `peter-suite/`:
+
+```sh
+nix run .#video-editor                      # from the toolbox root: nix run ./peter-suite#video-editor
+nix run .#video-editor -- ~/Videos/trip     # open a folder as a project
+```
+
+Or in the development shell:
+
+```sh
+nix develop
+cargo run --release -p video-editor
+```
+
+Command line:
+
+```text
+video-editor [PROJECT.vproj | FOLDER]
+video-editor --export PROJECT.vproj OUTPUT [--codec NAME] [--quality high|standard|small] [--size WxH]
+```
+
+`--export` renders a project without opening a window.
+
+## Windows and macOS
+
+Everything it uses works on all three: egui for the window, cpal for sound, FFmpeg for video, the system's own file dialogs, and folder lookups for each OS.
+Only Linux is packaged and tested so far.
+To build elsewhere you need Rust, LLVM's libclang (for the FFmpeg bindings) and FFmpeg 8.0 or newer with its development files:
+
+- **macOS**: `brew install rust ffmpeg pkg-config llvm`, then `cargo build --release -p video-editor`.
+- **Windows**: install Rust and LLVM, download a "shared" FFmpeg build (for example from gyan.dev or BtbN's FFmpeg-Builds), set `FFMPEG_DIR` to the folder it unpacks to, then `cargo build --release -p video-editor`.
+  Copy the DLLs from FFmpeg's `bin` folder next to `video-editor.exe`.
+
+## Keyboard
+
+| Key | Does |
+| --- | --- |
+| Space | Play or pause |
+| L / K / J | Play / stop / back one second |
+| ← / → | Previous / next frame (Shift: one second) |
+| ↑ / ↓ | Previous / next edit point |
+| [ / ] | Previous / next keyframe of the selected clip |
+| Home / End | Start / end of the timeline |
+| A / B | Selection tool / blade tool |
+| Ctrl + B | Split clips at the playhead |
+| Ctrl + T | Cross dissolve at the nearest cut |
+| Ctrl + Shift + T | Add a title at the playhead |
+| Del / Shift + Del | Delete / ripple delete |
+| Ctrl + C / X / V | Copy / cut / paste clips |
+| I / O, Alt + X | Mark in / out, clear marks |
+| N | Snapping on or off |
+| = / -, Shift + Z | Zoom in / out, zoom to fit |
+| Ctrl + Z / Ctrl + Shift + Z | Undo / redo |
+| Ctrl + I | Import media into the project |
+| Ctrl + S, Ctrl + O, Ctrl + E | Save, open, export |
+| Ctrl + N | Back to the project list |
+
+On macOS, Ctrl is Cmd.
+
+## How it works
+
+| File | What's there |
+| --- | --- |
+| `src/model.rs` | The edit as plain data, every edit operation, keyframes, and the `.vproj` format |
+| `src/library.rs` | Project folders, the project list, sync conflict copies, this computer's settings |
+| `src/media.rs` | Watching the project folder, copying imports in, probing, thumbnails and waveforms |
+| `src/decode.rs` | FFmpeg decoding: frame-accurate seeking, colour conversion, rotation, audio resampling |
+| `src/render.rs`, `src/text.rs` | The compositor and the title renderer, shared by preview and export |
+| `src/audio.rs` | The mixer (volume keyframes, fades, cross-fades) and the sound output |
+| `src/engine.rs` | Preview: a render thread and an audio thread that drives the clock |
+| `src/export.rs` | Encoding and muxing with FFmpeg's libraries |
+| `src/ui/` | The interface: project list, media pool, viewer, inspector, timeline |
+
+The look, the menu items, the transport buttons and the file helpers come from the suite's shared crate in `../common`.
+
+Measured on a 16-thread Ryzen with an RTX 3070, 1080p30 test footage:
+
+| | |
+| --- | --- |
+| Preview frame at viewer size (960×540) | ~0.7 ms (still clips), ~2 ms (animated) |
+| Random seek while scrubbing | ~13 ms |
+| Export render at 1080p | ~0.7 ms per frame, ~4.5 ms when zooming or rotating |
+| Export at 1080p: NVENC H.264 / x264 / NVENC HEVC / x265 / ProRes | 363 / 365 / 339 / 148 / 89 fps |
+
+Tests: `cargo test -p video-editor` (they make their test media with the `ffmpeg` command-line tool, which the dev shell has).
+The UI tests drive the real editor with simulated mouse and keyboard input.

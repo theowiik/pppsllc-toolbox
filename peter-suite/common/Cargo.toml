@@ -1,0 +1,10 @@
+[package]
+name = "peter-common"
+version = "0.1.0"
+edition = "2024"
+description = "What the peter suite apps share: the look, common widgets and file helpers"
+
+[dependencies]
+egui.workspace = true
+serde.workspace = true
+serde_json.workspace = true

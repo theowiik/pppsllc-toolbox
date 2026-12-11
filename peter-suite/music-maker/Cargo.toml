@@ -1,0 +1,13 @@
+[package]
+name = "music-maker"
+version = "0.1.0"
+edition = "2024"
+description = "Make music: an FL Studio style DAW with a channel rack, piano roll, playlist, mixer and built-in synths"
+
+[dependencies]
+peter-common.workspace = true
+cpal.workspace = true
+eframe.workspace = true
+hound = "3.5.1"
+serde.workspace = true
+serde_json.workspace = true
