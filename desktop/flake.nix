@@ -26,9 +26,9 @@
         ];
 
       # One app of the workspace: its binary, wrapped with the libraries it loads at run time,
-      # after its tests (and pppsllc-common's) pass.
+      # after its tests (and pppsllc-common's) pass, plus a launcher entry and icon.
       app =
-        pkgs: name: description:
+        pkgs: name: displayName: description: categories:
         pkgs.rustPlatform.buildRustPackage {
           pname = name;
           version = (builtins.fromTOML (builtins.readFile ./${name}/Cargo.toml)).package.version;
@@ -45,6 +45,7 @@
               ./pppsllc-kubrick/src
               ./pppsllc-kubrick/assets
               ./pppsllc-kubrick/FORMAT.md
+              ./packaging/icons/${name}.svg
             ];
           };
           cargoLock.lockFile = ./Cargo.lock;
@@ -53,6 +54,7 @@
           nativeBuildInputs = with pkgs; [
             pkg-config
             makeWrapper
+            copyDesktopItems
             rustPlatform.bindgenHook
           ];
           buildInputs = with pkgs; [
@@ -61,7 +63,18 @@
           ];
           # PPPSLLC Kubrick's tests make their media with the ffmpeg command-line tool.
           nativeCheckInputs = [ pkgs.ffmpeg ];
+          # So app launchers list it (copyDesktopItems installs it into share/applications).
+          desktopItems = [
+            (pkgs.makeDesktopItem {
+              inherit name categories;
+              desktopName = displayName;
+              comment = description;
+              exec = name;
+              icon = name;
+            })
+          ];
           postInstall = ''
+            install -Dm644 packaging/icons/${name}.svg $out/share/icons/hicolor/scalable/apps/${name}.svg
             wrapProgram $out/bin/${name} --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath (runtimeLibs pkgs)}
           '';
           meta = {
@@ -74,8 +87,14 @@
       packages = forAllSystems (
         pkgs:
         let
-          pppsllc-mozart = app pkgs "pppsllc-mozart" "Make music: a minimal FL Studio style DAW";
-          pppsllc-kubrick = app pkgs "pppsllc-kubrick" "A lightweight video editor whose projects sync between devices";
+          pppsllc-mozart = app pkgs "pppsllc-mozart" "PPPSLLC Mozart" "Make music: a minimal FL Studio style DAW" [
+            "AudioVideo"
+            "Audio"
+          ];
+          pppsllc-kubrick = app pkgs "pppsllc-kubrick" "PPPSLLC Kubrick" "A lightweight video editor whose projects sync between devices" [
+            "AudioVideo"
+            "Video"
+          ];
         in
         {
           inherit pppsllc-mozart pppsllc-kubrick;
