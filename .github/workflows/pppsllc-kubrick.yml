@@ -32,9 +32,11 @@ on:
         type: boolean
         default: false
 
+# A new push cancels the previous push's run; manual runs and tags (dry runs and releases)
+# get their own group and are never cancelled.
 concurrency:
-  group: pppsllc-kubrick-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  group: pppsllc-kubrick-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/') || github.event_name == 'pull_request' }}
 
 jobs:
   app:
