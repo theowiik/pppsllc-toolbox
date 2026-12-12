@@ -267,6 +267,180 @@ impl Default for SynthParams {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum RawTable {
+    Classic,
+    Pulse,
+    Vowel,
+    Glass,
+    Razor,
+    Organ,
+}
+
+impl RawTable {
+    pub const ALL: [Self; 6] = [
+        Self::Classic,
+        Self::Pulse,
+        Self::Vowel,
+        Self::Glass,
+        Self::Razor,
+        Self::Organ,
+    ];
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RawOsc {
+    pub table: RawTable,
+    pub morph: f32,
+    pub detune: f32,
+    pub voices: usize,
+    pub width: f32,
+    pub level: f32,
+    pub semi: i32,
+    pub fine: f32,
+    pub bend: f32,
+}
+
+impl Default for RawOsc {
+    fn default() -> Self {
+        Self {
+            table: RawTable::Classic,
+            morph: 0.06,
+            detune: 0.52,
+            voices: 13,
+            width: 0.93,
+            level: 0.86,
+            semi: 0,
+            fine: 0.0,
+            bend: 0.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum RawNoise {
+    White,
+    Pink,
+    Dust,
+    Digital,
+    Metal,
+    Sample,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum RawDrive {
+    Soft,
+    Hard,
+    Fold,
+    Sine,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RawParams {
+    // Keep the original morph and detune keys on oscillator A.
+    #[serde(flatten)]
+    pub a: RawOsc,
+    pub b: RawOsc,
+    pub mono: bool,
+    pub glide: f32,
+    pub fm: f32,
+    pub sub: f32,
+    pub noise: f32,
+    pub source: RawNoise,
+    pub path: Option<PathBuf>,
+    #[serde(skip)]
+    pub sample: Option<SampleRef>,
+    pub color: f32,
+    pub cutoff: f32,
+    pub filter: FilterMode,
+    pub resonance: f32,
+    pub filter_env: Adsr,
+    pub env_depth: f32,
+    pub punch: f32,
+    pub sweep: f32,
+    pub rate: f32,
+    /// Beats per cycle, zero selects the free-running rate.
+    pub beats: f32,
+    pub curve: [f32; 8],
+    pub scan: f32,
+    pub fm_depth: f32,
+    pub pump: f32,
+    pub drive: f32,
+    pub shape: RawDrive,
+    pub compression: f32,
+    pub chorus: f32,
+    pub chorus_rate: f32,
+    pub chorus_depth: f32,
+    pub delay: f32,
+    pub echo_beats: f32,
+    pub feedback: f32,
+    pub echo_damp: f32,
+    pub reverb: f32,
+    pub damping: f32,
+    pub reverb_width: f32,
+    pub size: f32,
+    pub gain: f32,
+    pub amp_env: Adsr,
+}
+
+impl Default for RawParams {
+    fn default() -> Self {
+        Self {
+            a: RawOsc::default(),
+            b: RawOsc {
+                table: RawTable::Pulse,
+                voices: 7,
+                level: 0.38,
+                semi: 12,
+                fine: 4.0,
+                detune: 0.37,
+                morph: 0.25,
+                ..RawOsc::default()
+            },
+            mono: false,
+            glide: 0.075,
+            fm: 0.0,
+            sub: 0.36,
+            noise: 0.045,
+            source: RawNoise::White,
+            path: None,
+            sample: None,
+            color: 0.9,
+            cutoff: 6800.0,
+            filter: FilterMode::LowPass12,
+            resonance: 0.19,
+            filter_env: Adsr::new(0.001, 0.46, 0.14, 0.25),
+            env_depth: 1.65,
+            punch: 0.08,
+            sweep: 0.12,
+            rate: 0.55,
+            beats: 0.0,
+            curve: [0.0, 0.707, 1.0, 0.707, 0.0, -0.707, -1.0, -0.707],
+            scan: 0.065,
+            fm_depth: 0.0,
+            pump: 0.0,
+            drive: 0.24,
+            shape: RawDrive::Soft,
+            compression: 0.52,
+            chorus: 0.22,
+            chorus_rate: 0.8,
+            chorus_depth: 0.5,
+            echo_damp: 0.53,
+            damping: 0.5,
+            reverb_width: 1.0,
+            delay: 0.24,
+            echo_beats: 0.75,
+            feedback: 0.37,
+            reverb: 0.24,
+            size: 0.78,
+            gain: 0.55,
+            amp_env: Adsr::new(0.003, 0.38, 0.83, 0.24),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FmOp {
     /// Frequency ratio to the note.
     pub ratio: f32,
@@ -525,6 +699,7 @@ impl Default for SamplerParams {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InstrumentKind {
     Synth,
+    Raw,
     Fm,
     Pluck,
     Kick,
@@ -535,8 +710,9 @@ pub enum InstrumentKind {
 }
 
 impl InstrumentKind {
-    pub const ALL: [InstrumentKind; 8] = [
+    pub const ALL: [InstrumentKind; 9] = [
         InstrumentKind::Synth,
+        InstrumentKind::Raw,
         InstrumentKind::Fm,
         InstrumentKind::Pluck,
         InstrumentKind::Kick,
@@ -549,6 +725,7 @@ impl InstrumentKind {
     pub fn name(self) -> &'static str {
         match self {
             InstrumentKind::Synth => "Synth",
+            InstrumentKind::Raw => "Raw",
             InstrumentKind::Fm => "FM Synth",
             InstrumentKind::Pluck => "Pluck",
             InstrumentKind::Kick => "Kick",
@@ -562,6 +739,7 @@ impl InstrumentKind {
     pub fn description(self) -> &'static str {
         match self {
             InstrumentKind::Synth => "3 oscillators, unison, filter, envelopes, LFO",
+            InstrumentKind::Raw => "Dual wavetable synth with unison, FM, noise and effects",
             InstrumentKind::Fm => "4 operator FM with 8 algorithms",
             InstrumentKind::Pluck => "Karplus-Strong plucked string",
             InstrumentKind::Kick => "Synthesized bass drum",
@@ -575,6 +753,7 @@ impl InstrumentKind {
     pub fn default_instrument(self) -> Instrument {
         match self {
             InstrumentKind::Synth => Instrument::Synth(SynthParams::default()),
+            InstrumentKind::Raw => Instrument::Raw(RawParams::default()),
             InstrumentKind::Fm => Instrument::Fm(FmParams::default()),
             InstrumentKind::Pluck => Instrument::Pluck(PluckParams::default()),
             InstrumentKind::Kick => Instrument::Kick(KickParams::default()),
@@ -590,6 +769,7 @@ impl InstrumentKind {
 #[serde(tag = "type")]
 pub enum Instrument {
     Synth(SynthParams),
+    Raw(RawParams),
     Fm(FmParams),
     Pluck(PluckParams),
     Kick(KickParams),
@@ -603,6 +783,7 @@ impl Instrument {
     pub fn kind(&self) -> InstrumentKind {
         match self {
             Instrument::Synth(_) => InstrumentKind::Synth,
+            Instrument::Raw(_) => InstrumentKind::Raw,
             Instrument::Fm(_) => InstrumentKind::Fm,
             Instrument::Pluck(_) => InstrumentKind::Pluck,
             Instrument::Kick(_) => InstrumentKind::Kick,
@@ -1018,6 +1199,40 @@ impl Project {
             .unwrap_or(0);
         self.next_id = self.next_id.max(max_id + 1);
         for c in &mut self.channels {
+            if let Instrument::Raw(p) = &mut c.instrument {
+                for o in [&mut p.a, &mut p.b] {
+                    o.voices = o.voices.clamp(1, 16);
+                    o.semi = o.semi.clamp(-36, 36);
+                    o.fine = o.fine.clamp(-100.0, 100.0);
+                    o.bend = o.bend.clamp(-0.98, 0.98);
+                    for v in [&mut o.width, &mut o.level, &mut o.morph, &mut o.detune] {
+                        *v = v.clamp(0.0, 1.0);
+                    }
+                }
+                for v in p
+                    .curve
+                    .iter_mut()
+                    .chain([&mut p.scan, &mut p.fm_depth, &mut p.sweep])
+                {
+                    *v = v.clamp(-1.0, 1.0);
+                }
+                for v in [
+                    &mut p.noise,
+                    &mut p.sub,
+                    &mut p.fm,
+                    &mut p.punch,
+                    &mut p.gain,
+                    &mut p.drive,
+                    &mut p.pump,
+                    &mut p.color,
+                    &mut p.compression,
+                ] {
+                    *v = v.clamp(0.0, 1.0);
+                }
+                p.feedback = p.feedback.clamp(0.0, 0.8);
+                p.env_depth = p.env_depth.clamp(-6.0, 6.0);
+                p.cutoff = p.cutoff.clamp(40.0, 20000.0);
+            }
             c.mixer_track = c.mixer_track.min(MIXER_TRACKS - 1);
         }
         let pattern_ids: Vec<Id> = self.patterns.iter().map(|p| p.id).collect();
@@ -1181,12 +1396,16 @@ impl Project {
             }
         }
         for c in &mut self.channels {
-            if let Instrument::Sampler(s) = &mut c.instrument
-                && let Some(path) = &s.path
-                && s.sample.is_none()
+            let (path, sample) = match &mut c.instrument {
+                Instrument::Sampler(s) => (&s.path, &mut s.sample),
+                Instrument::Raw(s) => (&s.path, &mut s.sample),
+                _ => continue,
+            };
+            if let Some(path) = path
+                && sample.is_none()
             {
                 match SampleData::load_wav(path) {
-                    Ok(data) => s.sample = Some(SampleRef(data)),
+                    Ok(data) => *sample = Some(SampleRef(data)),
                     Err(e) => errors.push(e),
                 }
             }
@@ -1473,6 +1692,22 @@ mod tests {
         let mut back: Project = serde_json::from_str(&json).unwrap();
         back.sanitize();
         assert_eq!(p, back);
+    }
+
+    #[test]
+    fn raw_presets_roundtrip_and_older_settings_load() {
+        for (_, params) in presets::raw_presets() {
+            let inst = Instrument::Raw(params);
+            let json = serde_json::to_string(&inst).unwrap();
+            assert_eq!(serde_json::from_str::<Instrument>(&json).unwrap(), inst);
+        }
+        let Instrument::Raw(p) =
+            serde_json::from_str(r#"{"type":"Raw","morph":0.9,"detune":0.21}"#).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!((p.a.morph, p.a.detune), (0.9, 0.21));
+        assert_eq!(p.b, RawParams::default().b);
     }
 
     #[test]

@@ -3,9 +3,11 @@
 use eframe::egui::{self, Color32, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 
 use super::App;
+mod raw;
 use super::widgets::*;
 use crate::presets;
 use crate::project::*;
+use raw::raw_ui;
 
 impl App {
     pub(super) fn instrument_window(&mut self, ui: &mut Ui, id: Id) {
@@ -54,6 +56,18 @@ impl App {
             ui.separator();
             match &mut ch.instrument {
                 Instrument::Synth(p) => synth_ui(ui, p, id),
+                Instrument::Raw(p) => {
+                    if let Some(path) = raw_ui(ui, p, id) {
+                        match self.browser.load_sample(&path) {
+                            Ok(sample) => {
+                                p.path = Some(path);
+                                p.sample = Some(SampleRef(sample));
+                                p.source = RawNoise::Sample;
+                            }
+                            Err(e) => self.set_status(e),
+                        }
+                    }
+                }
                 Instrument::Fm(p) => fm_ui(ui, p, id),
                 Instrument::Pluck(p) => pluck_ui(ui, p, id),
                 Instrument::Kick(p) => kick_ui(ui, p),

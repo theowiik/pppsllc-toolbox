@@ -238,9 +238,7 @@ impl App {
 
     fn send_project(&mut self) {
         if self.audio.is_running() {
-            self.pending_send = !self
-                .audio
-                .send(Command::Project(Box::new(self.project.clone())));
+            self.pending_send = !self.audio.send_project(&self.project);
         }
     }
 

@@ -12,15 +12,34 @@ It opens with a demo song: press Space to play it.
 - Pattern and song modes, tempo, swing and a metronome.
 - Instruments:
   - Synth: 3 oscillators with unison, a 12/24 dB filter, two envelopes, LFO, mono legato with glide.
+  - Raw has two wavetable oscillators, up to 16 voices each, FM, a sub, noise and built-in stereo effects.
   - FM synth: 4 operators, 8 algorithms, feedback.
   - Pluck: Karplus-Strong string.
   - Kick, snare, hi-hat and clap drum synths.
   - Sampler for WAV files.
-  - Presets for the synth, FM synth and pluck.
+  - Presets for the synth, Raw, FM synth and pluck.
 - Mixer with 15 inserts and a master: fader, pan, mute, solo, meters, and drive, EQ, filter, compressor, chorus, delay, reverb and limiter on every track.
 - Browser for instruments, projects and sample folders; drag WAV files onto channels.
 - Undo and redo, save and open projects (JSON), export the song to WAV.
 - Play the selected channel from the computer keyboard (Z S X D C ... and Q 2 W 3 E ...).
+
+## Raw
+
+Add **Raw** to the channel rack and double-click its name.
+Use the arrows beside the preset menu to audition patches while playing.
+Try **Festival Lead** for a melody, **Future Bass / Lift** for held chords or **Dubstep / Maw** for low notes.
+
+- **Sound** sets the two wavetable positions, unison, tuning, and filter.
+  Turn **FM B→A** up to use B to change A’s tone, even with B’s level at zero.
+  Enable **Mono** and overlap notes to hear the glide.
+- **Noise** blends the pitched sound into noise.
+  At 100% only noise plays.
+  Drop a WAV from the browser on **Drop WAV here** to loop it as the noise source.
+  Keep the WAV in place because the project saves its path.
+- **Motion** lets you draw a repeating curve and choose a tempo division or a free rate in Hz.
+  **Scan** moves the two wavetable positions in opposite directions and **Pump** changes the volume.
+  Set **Env** on the Sound tab to hear the filter envelope.
+- **Effects** controls distortion, three-band compression, chorus, ping-pong delay and reverb for this channel.
 
 ## Recording audio
 

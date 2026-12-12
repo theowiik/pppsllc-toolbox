@@ -4,6 +4,7 @@
 //! changes notes that are already playing.
 
 use super::dsp::*;
+use super::raw::RawVoice;
 use crate::project::*;
 
 pub const MAX_UNISON: usize = 7;
@@ -36,6 +37,7 @@ pub struct Voice {
 enum VoiceKind {
     None,
     Synth(SynthVoice),
+    Raw(RawVoice),
     Fm(FmVoice),
     Pluck(PluckVoice),
     Kick(KickVoice),
@@ -89,6 +91,7 @@ impl Voice {
         let key = n.key;
         self.kind = match inst {
             Instrument::Synth(p) => VoiceKind::Synth(SynthVoice::new(p, key, vel, sr, n.seed)),
+            Instrument::Raw(p) => VoiceKind::Raw(RawVoice::new(p, key, vel, sr, n.seed)),
             Instrument::Fm(p) => VoiceKind::Fm(FmVoice::new(p, key, vel, sr)),
             Instrument::Pluck(p) => {
                 VoiceKind::Pluck(PluckVoice::new(p, key, vel, sr, &mut self.ks, n.seed))
@@ -110,6 +113,8 @@ impl Voice {
         if let VoiceKind::Synth(v) = &mut self.kind {
             v.target = key as f32;
             v.vel = vel;
+        } else if let VoiceKind::Raw(v) = &mut self.kind {
+            v.legato(key, vel);
         }
     }
 
@@ -125,6 +130,7 @@ impl Voice {
                 v.amp.release();
                 v.fenv.release();
             }
+            VoiceKind::Raw(v) => v.release(),
             VoiceKind::Fm(v) => v.env.iter_mut().for_each(Env::release),
             VoiceKind::Pluck(v) => v.released = true,
             VoiceKind::Sampler(v) if !v.one_shot => {
@@ -151,7 +157,14 @@ impl Voice {
     }
 
     /// Adds this voice's output to `out_l`/`out_r`.
-    pub fn render(&mut self, inst: &Instrument, sr: f32, out_l: &mut [f32], out_r: &mut [f32]) {
+    pub fn render(
+        &mut self,
+        inst: &Instrument,
+        sr: f32,
+        bpm: f32,
+        out_l: &mut [f32],
+        out_r: &mut [f32],
+    ) {
         let n = out_l.len().min(out_r.len());
         let mut tl = [0.0f32; CHUNK];
         let mut tr = [0.0f32; CHUNK];
@@ -169,6 +182,7 @@ impl Voice {
             let r = &mut tr[..len];
             let alive = match (&mut self.kind, inst) {
                 (VoiceKind::Synth(v), Instrument::Synth(p)) => v.render(p, sr, l, r),
+                (VoiceKind::Raw(v), Instrument::Raw(p)) => v.render(p, sr, bpm, l, r),
                 (VoiceKind::Fm(v), Instrument::Fm(p)) => v.render(p, sr, l, r),
                 (VoiceKind::Pluck(v), Instrument::Pluck(p)) => v.render(p, sr, &mut self.ks, l, r),
                 (VoiceKind::Kick(v), Instrument::Kick(p)) => v.render(p, sr, l, r),

@@ -30,7 +30,7 @@ pub enum PlayMode {
 /// Messages from the GUI to the audio thread.
 pub enum Command {
     Recording(bool),
-    Project(Box<Project>),
+    Project(Box<Project>, super::raw::Buses),
     Play,
     /// Stop and go back to where playback started.
     Stop,
@@ -54,7 +54,7 @@ pub enum Command {
 /// Things the audio thread is done with; freed on the GUI thread.
 #[allow(dead_code)] // The payloads are only dropped.
 pub enum Garbage {
-    Project(Box<Project>),
+    Project(Box<Project>, super::raw::Buses),
     Sample(Arc<SampleData>),
 }
 
@@ -145,6 +145,7 @@ pub struct Engine {
     /// Set when the end is reached with looping off.
     pub finished: bool,
     metronome: bool,
+    raw: super::raw::Buses,
     voices: Vec<Voice>,
     age: u64,
     rng: Rng,
@@ -173,7 +174,9 @@ impl Engine {
         garbage: Option<SyncSender<Garbage>>,
     ) -> Self {
         let pattern = project.patterns.first().map(|p| p.id).unwrap_or(0);
+        super::raw::prepare();
         let mut engine = Engine {
+            raw: super::raw::Buses::prepare(&project, sr, &[]),
             sr,
             project: Box::new(project),
             playing: false,
@@ -280,9 +283,11 @@ impl Engine {
     pub fn apply(&mut self, cmd: Command) {
         match cmd {
             Command::Recording(on) => self.recording = on,
-            Command::Project(p) => {
+            Command::Project(p, mut raw) => {
+                raw.inherit(&p, &mut self.raw, &self.project);
+                std::mem::swap(&mut raw, &mut self.raw);
                 let old = std::mem::replace(&mut self.project, p);
-                self.discard(Garbage::Project(old));
+                self.discard(Garbage::Project(old, raw));
                 self.project_changed();
             }
             Command::Play => {
@@ -413,7 +418,8 @@ impl Engine {
             *g = channel_target(ch);
         }
         let inst = &ch.instrument;
-        let mono = matches!(inst, Instrument::Synth(p) if p.mono);
+        let mono = matches!(inst, Instrument::Synth(p) if p.mono)
+            || matches!(inst, Instrument::Raw(p) if p.mono);
         if mono
             && let Some(v) = self
                 .voices
@@ -606,8 +612,13 @@ impl Engine {
                             sr_.fill(0.0);
                             any = true;
                         }
-                        v.render(&ch.instrument, sr, sl, sr_);
+                        v.render(&ch.instrument, sr, project.bpm, sl, sr_);
                     }
+                }
+                if let Instrument::Raw(p) = &ch.instrument
+                    && let Some(bus) = self.raw.get(ci)
+                {
+                    any = bus.process(p, project.bpm, any, sl, sr_);
                 }
             }
             let [target_l, target_r] = channel_target(ch);
@@ -1075,6 +1086,9 @@ mod tests {
         for (name, p) in crate::presets::synth_presets() {
             instruments.push((format!("synth {name}"), Instrument::Synth(p)));
         }
+        for (name, p) in crate::presets::raw_presets() {
+            instruments.push((format!("raw {name}"), Instrument::Raw(p)));
+        }
         for (name, p) in crate::presets::fm_presets() {
             instruments.push((format!("fm {name}"), Instrument::Fm(p)));
         }
@@ -1133,9 +1147,72 @@ mod tests {
     }
 
     #[test]
+    fn raw_is_stereo_and_keeps_echoes_across_edits() {
+        let mut p = Project {
+            bpm: 120.0,
+            ..Project::default()
+        };
+        let patch = RawParams {
+            amp_env: Adsr::new(0.001, 0.1, 0.9, 0.02),
+            reverb: 0.0,
+            chorus: 0.0,
+            delay: 0.6,
+            echo_beats: 0.5,
+            ..RawParams::default()
+        };
+        let id = p.add_channel(Instrument::Raw(patch), "Raw");
+        let mut e = engine_for(p.clone());
+        e.apply(Command::NoteOn {
+            channel: id,
+            key: 64,
+            vel: 1.0,
+        });
+        let start = render(&mut e, 0.07);
+        let side = start
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|s| (s[0] - s[1]).abs())
+            .sum::<f32>();
+        assert!(side > 10.0);
+        e.apply(Command::NoteOff {
+            channel: id,
+            key: 64,
+        });
+        render(&mut e, 0.10);
+        assert_eq!(e.active_voices(), 0);
+        p.add_channel(InstrumentKind::Raw.default_instrument(), "Second");
+        p.channels.swap(0, 1);
+        let buses = super::super::raw::Buses::prepare(&p, e.sr, &[id]);
+        e.apply(Command::Project(Box::new(p), buses));
+        assert!(render(&mut e, 0.055).iter().all(|x| x.abs() < 0.001));
+        let echo = render(&mut e, 0.09);
+        assert!(echo.as_chunks::<2>().0.iter().any(|s| s[0].abs() > 0.025));
+        assert!(echo.as_chunks::<2>().0.iter().all(|s| s[1].abs() < 0.001));
+    }
+
+    #[test]
     fn instruments_are_in_tune() {
         let cases = [
             ("synth", InstrumentKind::Synth.default_instrument()),
+            (
+                "raw",
+                Instrument::Raw(RawParams {
+                    a: RawOsc {
+                        voices: 1,
+                        ..RawOsc::default()
+                    },
+                    b: RawOsc {
+                        level: 0.0,
+                        ..RawOsc::default()
+                    },
+                    punch: 0.0,
+                    sub: 0.0,
+                    noise: 0.0,
+                    chorus: 0.0,
+                    ..RawParams::default()
+                }),
+            ),
             ("fm", crate::presets::fm_preset("E.Piano")),
             ("pluck", InstrumentKind::Pluck.default_instrument()),
             (

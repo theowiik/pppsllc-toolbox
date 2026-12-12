@@ -5,6 +5,7 @@ pub mod dsp;
 pub mod effects;
 pub mod engine;
 pub mod instruments;
+pub mod raw;
 pub mod recording;
 pub mod render;
 
@@ -16,12 +17,22 @@ use cpal::{BufferSize, FromSample, SampleFormat, SizedSample, StreamConfig, Supp
 
 pub use engine::{Command, Engine, Garbage, PlayMode, Shared};
 
-use crate::project::Project;
+use crate::project::{Id, Instrument, Project};
+
+fn raw_ids(project: &Project) -> Vec<Id> {
+    project
+        .channels
+        .iter()
+        .filter(|ch| matches!(ch.instrument, Instrument::Raw(_)))
+        .map(|ch| ch.id)
+        .collect()
+}
 
 /// Frames per callback we ask the device for (about 10 ms at 48 kHz).
 const PREFERRED_BUFFER: u32 = 512;
 
 pub struct AudioHandle {
+    raw_ids: Vec<Id>,
     tx: Option<SyncSender<Command>>,
     garbage: Option<Receiver<Garbage>>,
     pub shared: Arc<Shared>,
@@ -37,6 +48,7 @@ impl AudioHandle {
         let shared = Arc::new(Shared::new());
         match open(project, shared.clone()) {
             Ok(opened) => AudioHandle {
+                raw_ids: raw_ids(project),
                 tx: Some(opened.tx),
                 garbage: Some(opened.garbage),
                 shared,
@@ -47,6 +59,7 @@ impl AudioHandle {
             Err(e) => {
                 eprintln!("audio: {e}");
                 AudioHandle {
+                    raw_ids: Vec::new(),
                     tx: None,
                     garbage: None,
                     shared,
@@ -56,6 +69,15 @@ impl AudioHandle {
                 }
             }
         }
+    }
+
+    pub fn send_project(&mut self, project: &Project) -> bool {
+        let buses = raw::Buses::prepare(project, self.sample_rate as f32, &self.raw_ids);
+        if !self.send(Command::Project(Box::new(project.clone()), buses)) {
+            return false;
+        }
+        self.raw_ids = raw_ids(project);
+        true
     }
 
     pub fn is_running(&self) -> bool {
