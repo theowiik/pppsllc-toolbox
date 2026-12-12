@@ -1,0 +1,194 @@
+name: PPPSLLC Toolbox
+
+# PPPSLLC Toolbox (desktop/pppsllc-toolbox/): checks and tests it on every change, and builds and
+# publishes it when run by hand with "release" ticked (Actions > PPPSLLC Toolbox > Run workflow).
+#
+# A release is a GitHub release tagged pppsllc-toolbox-YYYY-MM-DD-<run number>, made the
+# repository's latest release, because installed copies look for their updates in
+# releases/latest/download/latest.json. Its internal version is 0.1.<run number>, so every
+# release is newer than the last without a version bump. PPPSLLC Mozart and PPPSLLC
+# Kubrick releases are published with latest=false so they never take that place.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "desktop/pppsllc-toolbox/**"
+      - ".github/workflows/pppsllc-toolbox.yml"
+  pull_request:
+    paths:
+      - "desktop/pppsllc-toolbox/**"
+      - ".github/workflows/pppsllc-toolbox.yml"
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Build and publish a release of PPPSLLC Toolbox
+        type: boolean
+        default: false
+
+concurrency:
+  group: pppsllc-toolbox-${{ github.ref }}-${{ inputs.release || false }}
+  cancel-in-progress: ${{ !inputs.release }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2025, macos-15]
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop/pppsllc-toolbox
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/pppsllc-toolbox
+          key: test
+      - if: runner.os == 'Linux'
+        run: cargo fmt --check
+      - if: runner.os == 'Linux'
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+
+  # The release date, worked out once so every build of the run lands in the same release.
+  meta:
+    if: inputs.release
+    runs-on: ubuntu-latest
+    outputs:
+      stamp: ${{ steps.name.outputs.stamp }}
+    steps:
+      - id: name
+        run: echo "stamp=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+  build:
+    if: inputs.release
+    needs: [test, meta]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    strategy:
+      # One at a time: each build adds its platform to the release's latest.json.
+      max-parallel: 1
+      matrix:
+        include:
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { os: windows-2025, target: x86_64-pc-windows-msvc }
+          - { os: macos-15, target: aarch64-apple-darwin }
+          - { os: macos-15, target: x86_64-apple-darwin }
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.PPPSLLC_TOOLBOX_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.PPPSLLC_TOOLBOX_SIGNING_PRIVATE_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/pppsllc-toolbox
+          key: ${{ matrix.target }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf
+      - name: Configure signed release
+        shell: python
+        run: |
+          import json, os
+          from pathlib import Path
+          assert os.environ.get("TAURI_SIGNING_PRIVATE_KEY"), "Set the PPPSLLC_TOOLBOX_SIGNING_PRIVATE_KEY repository secret"
+          config = {
+              "version": f"0.1.{os.environ['GITHUB_RUN_NUMBER']}",
+              "bundle": {"createUpdaterArtifacts": True, "targets": ["nsis", "app", "dmg", "appimage"]},
+          }
+          Path("desktop/pppsllc-toolbox/release.conf.json").write_text(json.dumps(config))
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          projectPath: desktop/pppsllc-toolbox
+          tagName: pppsllc-toolbox-${{ needs.meta.outputs.stamp }}-${{ github.run_number }}
+          releaseName: "PPPSLLC Toolbox ${{ needs.meta.outputs.stamp }} (#${{ github.run_number }})"
+          releaseBody: Install PPPSLLC Toolbox once; it installs and updates PPPSLLC Mozart and PPPSLLC Kubrick, and updates itself.
+          releaseDraft: true
+          uploadUpdaterJson: true
+          args: --target ${{ matrix.target }} --config release.conf.json
+
+  publish:
+    needs: [meta, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: pppsllc-toolbox-${{ needs.meta.outputs.stamp }}-${{ github.run_number }}
+    steps:
+      # Tauri names files after the product, "PPPSLLC Toolbox_0.1.7_x64-setup.exe", with a space
+      # GitHub mangles. Give them the toolbox-wide <slug>-<system>-<arch> names, and point
+      # latest.json at them.
+      - name: Name assets
+        shell: python
+        run: |
+          import json, os, subprocess
+          from pathlib import Path
+          from urllib.parse import unquote
+          repository, tag = os.environ["GITHUB_REPOSITORY"], os.environ["RELEASE_TAG"]
+          names = {
+              "_x64-setup.exe": "windows-x86_64-setup.exe",
+              "_aarch64.dmg": "macos-aarch64.dmg",
+              "_x64.dmg": "macos-x86_64.dmg",
+              "_aarch64.app.tar.gz": "macos-aarch64.app.tar.gz",
+              "_x64.app.tar.gz": "macos-x86_64.app.tar.gz",
+              "_amd64.AppImage": "linux-x86_64.AppImage",
+              "_aarch64.AppImage": "linux-aarch64.AppImage",
+          }
+          def gh(*args):
+              return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
+          def new_name(name):
+              signature = ".sig" if name.endswith(".sig") else ""
+              base = name.removesuffix(signature)
+              for suffix, plain in names.items():
+                  if base.endswith(suffix):
+                      return f"pppsllc-toolbox-{plain}{signature}"
+              return None
+          release = next(r for r in json.loads(gh("api", f"repos/{repository}/releases?per_page=100")) if r["tag_name"] == tag)
+          for asset in release["assets"]:
+              if asset["name"] == "latest.json":
+                  continue
+              name = new_name(asset["name"])
+              if name is None:
+                  print(f"::warning::leaving {asset['name']} as it is")
+                  continue
+              gh("api", "-X", "PATCH", f"repos/{repository}/releases/assets/{asset['id']}", "-f", f"name={name}")
+          gh("release", "download", tag, "--repo", repository, "--pattern", "latest.json")
+          manifest = json.loads(Path("latest.json").read_text())
+          for platform in manifest["platforms"].values():
+              head, _, last = platform["url"].rpartition("/")
+              name = new_name(unquote(last))
+              if name is None:
+                  raise SystemExit(f"latest.json names an unknown file: {platform['url']}")
+              platform["url"] = f"{head}/{name}"
+          Path("latest.json").write_text(json.dumps(manifest, indent=2))
+          gh("release", "upload", tag, "latest.json", "--repo", repository, "--clobber")
+      - name: Publish completed release
+        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

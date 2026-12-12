@@ -1,0 +1,60 @@
+name: Set up FFmpeg
+description: >
+  FFmpeg's shared libraries and headers (and ALSA and the packaging tools), for building and
+  packaging the desktop apps on any runner.
+  Linux and Windows get BtbN's builds and FFMPEG_DIR; macOS gets Homebrew's (found through
+  pkg-config). The ffmpeg program ends up on PATH too, since the tests make their media with it.
+
+inputs:
+  version:
+    description: FFmpeg release series in BtbN's "latest" release (n<version>-latest)
+    default: "9.1"
+  license:
+    description: gpl (with x264/x265) or lgpl
+    default: gpl
+
+runs:
+  using: composite
+  steps:
+    - name: FFmpeg (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        case "${{ runner.arch }}" in
+          X64) plat=linux64 ;;
+          ARM64) plat=linuxarm64 ;;
+          *) echo "::error::no FFmpeg build for ${{ runner.arch }}"; exit 1 ;;
+        esac
+        name="ffmpeg-n${{ inputs.version }}-latest-$plat-${{ inputs.license }}-shared-${{ inputs.version }}"
+        curl -fsSL --retry 3 "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$name.tar.xz" \
+          | tar -xJ -C "$RUNNER_TEMP"
+        dir="$RUNNER_TEMP/$name"
+        echo "FFMPEG_DIR=$dir" >> "$GITHUB_ENV"
+        echo "LD_LIBRARY_PATH=$dir/lib" >> "$GITHUB_ENV"
+        echo "$dir/bin" >> "$GITHUB_PATH"
+        # ALSA for cpal, libclang for the FFmpeg bindings, patchelf for packaging.
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq --no-install-recommends libasound2-dev libclang-dev pkg-config patchelf
+
+    - name: FFmpeg (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $plat = if ('${{ runner.arch }}' -eq 'ARM64') { 'winarm64' } else { 'win64' }
+        $name = "ffmpeg-n${{ inputs.version }}-latest-$plat-${{ inputs.license }}-shared-${{ inputs.version }}"
+        $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
+        Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$name.zip" -OutFile $zip
+        Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP
+        $dir = Join-Path $env:RUNNER_TEMP $name
+        "FFMPEG_DIR=$dir" >> $env:GITHUB_ENV
+        "$dir\bin" >> $env:GITHUB_PATH
+        # bindgen needs libclang; the runner image ships LLVM.
+        "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+
+    - name: FFmpeg (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        brew install ffmpeg pkgconf
+        # Room in the load commands, so packaging can point the libraries into the app bundle.
+        echo "RUSTFLAGS=-C link-arg=-Wl,-headerpad_max_install_names" >> "$GITHUB_ENV"

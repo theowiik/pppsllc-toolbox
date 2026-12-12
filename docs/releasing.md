@@ -1,0 +1,48 @@
+# Releasing
+
+Every tool ships on its own, with its own workflow in `.github/workflows/`:
+
+| What | Workflow | How it ships | When |
+| --- | --- | --- | --- |
+| PPPSLLC Toolbox | `pppsllc-toolbox.yml` | Installers and signed updates, as the repository's **latest** release | When you run it by hand with "release" ticked |
+| PPPSLLC Mozart | `pppsllc-mozart.yml` | Portable downloads (which the toolbox installs) as a `pppsllc-mozart-vX.Y.Z` release | When you push that tag, or run it by hand with "release" ticked |
+| PPPSLLC Kubrick | `pppsllc-kubrick.yml` | The same, as a `pppsllc-kubrick-vX.Y.Z` release | The same |
+| PPPSLLC CLI, PPPSLLC Mosh, PPPSLLC SFX | `docker-tools.yml` | Multi-arch images on `ghcr.io/theowiik/pppsllc-toolbox/<slug>` (`:latest`, `:sha-<sha>`) | Every push to `main` that passes the tests |
+
+Every workflow also runs its tests on pull requests and pushes that touch its folder.
+
+## PPPSLLC Toolbox
+
+Actions ▸ PPPSLLC Toolbox ▸ Run workflow, tick "release".
+No version bump: each release is `0.1.<run number>`, tagged `pppsllc-toolbox-<date>-<run number>`.
+
+Installed copies update themselves from `releases/latest/download/latest.json`, so the toolbox's release must stay the repository's latest.
+That's why the app releases are published with `make_latest: false`; keep it that way for anything else that releases here.
+
+One-time setup: the repository secret `PPPSLLC_TOOLBOX_SIGNING_PRIVATE_KEY` (details in [`../desktop/pppsllc-toolbox/README.md`](../desktop/pppsllc-toolbox/README.md#releasing)).
+
+## PPPSLLC Mozart and PPPSLLC Kubrick
+
+Each app releases on its own; the steps are the same for both (shown for PPPSLLC Kubrick).
+
+1. Bump `version` in the app's `desktop/pppsllc-kubrick/Cargo.toml` (the Nix package reads it from there).
+2. Push a matching tag, or run its workflow by hand (Actions ▸ PPPSLLC Kubrick ▸ Run workflow) with "release" ticked, which tags the commit for you:
+
+   ```sh
+   git tag pppsllc-kubrick-v0.3.1
+   git push origin pppsllc-kubrick-v0.3.1
+   ```
+
+The workflow refuses a tag that doesn't match `Cargo.toml`, and a version that's already released.
+A change to `desktop/common/` touches both apps: release each one that should get it.
+Once the release is out, the toolbox offers it to everyone.
+
+## Docker tools
+
+Nothing to do: merging to `main` publishes.
+After an image's very first push, flip its package to **Public** once in the GitHub UI (profile ▸ Packages ▸ package settings), or anonymous pulls fail with 404.
+
+## File names
+
+Downloads are `<slug>-<os>-<arch>.<ext>` with no version in the name; [`naming.md`](naming.md#downloads) has the rule.
+The toolbox looks for exactly `<app>-<os>-<arch>.zip`, so the packaging scripts in `desktop/packaging/` and `desktop/pppsllc-toolbox/src/library.rs` change together.

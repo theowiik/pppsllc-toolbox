@@ -7,9 +7,9 @@ dist/
 .pytest_cache/
 .ruff_cache/
 
-# ruby (datamosh)
+# ruby (cli/pppsllc-mosh)
 .bundle/
-vendor/bundle/
+**/vendor/bundle/
 
 # local downloads / conversions (docker mounts ./data)
 /data/

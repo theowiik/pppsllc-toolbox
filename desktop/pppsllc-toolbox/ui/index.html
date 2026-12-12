@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PPPSLLC Toolbox</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <img src="logo.png" alt="" width="16" height="16" />
+      <span>PPPSLLC Toolbox</span>
+    </header>
+
+    <main id="tools" aria-label="Tools"></main>
+    <p id="problem" role="alert" hidden></p>
+
+    <footer>
+      <span id="toolbox-version"></span>
+      <button id="toolbox-update" hidden>Update ready · Restart</button>
+      <button id="refresh">Check for Updates</button>
+    </footer>
+
+    <template id="tool">
+      <article class="tool">
+        <img class="icon" alt="" width="48" height="48" />
+        <div class="about">
+          <h2><span class="name"></span> <small class="namesake"></small></h2>
+          <p class="description"></p>
+          <p class="status" role="status"></p>
+        </div>
+        <div class="actions">
+          <button class="versions-toggle" aria-expanded="false" title="Versions">Versions</button>
+          <button class="action" disabled>Open</button>
+        </div>
+        <div class="progress" hidden><div class="bar"></div></div>
+        <ul class="versions" hidden></ul>
+      </article>
+    </template>
+
+    <script src="main.js"></script>
+  </body>
+</html>

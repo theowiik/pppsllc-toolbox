@@ -2,5 +2,6 @@
 * text=auto eol=lf
 *.cmd text eol=crlf
 
-# The sh wrapper must stay executable on unix checkouts.
-peter text eol=lf
+# The sh wrappers must stay LF (and executable) on every checkout.
+bin/pppsllc-cli text eol=lf
+bin/pppsllc-mosh text eol=lf

@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = ["common", "pppsllc-mozart", "pppsllc-kubrick"]
+# PPPSLLC Toolbox (pppsllc-toolbox/) lives next door but is its own Cargo project: it releases on its own and
+# builds against WebKit, which the apps never need.
+exclude = ["pppsllc-toolbox"]
+
+# Each app has its own version, in its own Cargo.toml: a release tag `<app>-vX.Y.Z` must match it.
+[workspace.package]
+edition = "2024"
+
+# Versions shared by the apps, so they always build against the same egui, audio and JSON code.
+[workspace.dependencies]
+pppsllc-common = { path = "common" }
+cpal = "0.18.2"
+eframe = { version = "0.38.0", default-features = false, features = [
+    "default_fonts",
+    "glow",
+    "wayland",
+    "x11",
+    "clipboard",
+] }
+egui = "0.38.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+# Audio and video code is far too slow without optimizations, so even debug builds optimize.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+codegen-units = 1
+lto = "thin"

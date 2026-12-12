@@ -1,0 +1,217 @@
+name: Desktop app
+
+# The shared steps behind pppsllc-mozart.yml and pppsllc-kubrick.yml: tests one app, builds its
+# portable downloads for Windows, macOS and Linux, and releases them when asked. Not run on its
+# own; each app's workflow calls it with the app's slug.
+
+on:
+  workflow_call:
+    inputs:
+      app:
+        description: The app's slug, which is also its folder in desktop/
+        type: string
+        required: true
+      release:
+        description: Release the version in the app's Cargo.toml (tags this commit)
+        type: boolean
+        default: false
+
+env:
+  CARGO_TERM_COLOR: always
+  APP: ${{ inputs.app }}
+  # FFmpeg bundled into PPPSLLC Kubrick's Windows and Linux downloads (BtbN's builds). gpl
+  # includes the x264 and x265 encoders, which makes those downloads GPL; lgpl drops them.
+  FFMPEG_VERSION: "9.1"
+  FFMPEG_LICENSE: gpl
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Works out the version, and whether this run makes a release.
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      name: ${{ steps.v.outputs.name }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_INPUT: ${{ inputs.release }}
+        run: |
+          manifest="desktop/$APP/Cargo.toml"
+          cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$manifest" | head -1)
+          if [[ -z $cargo_version ]]; then
+            echo "::error::no version in $manifest"
+            exit 1
+          fi
+          name=$(source desktop/packaging/apps.sh && app_info "$APP" && echo "$name")
+          tag="$APP-v$cargo_version"
+          if [[ $GITHUB_REF == refs/tags/$APP-v* ]]; then
+            if [[ ${GITHUB_REF#refs/tags/} != "$tag" ]]; then
+              echo "::error::tag ${GITHUB_REF#refs/tags/} doesn't match $manifest (version $cargo_version): bump the version or fix the tag"
+              exit 1
+            fi
+            version=$cargo_version release=true
+          elif [[ $RELEASE_INPUT == true ]]; then
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+              echo "::error::$tag is already released: bump the version in $manifest first"
+              exit 1
+            fi
+            version=$cargo_version release=true
+          else
+            version="$cargo_version-dev.${GITHUB_SHA::7}" release=false
+          fi
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "name=$name"
+            echo "release=$release"
+          } >> "$GITHUB_OUTPUT"
+          echo "### $name $version (release: $release)" >> "$GITHUB_STEP_SUMMARY"
+
+  # Formatting and clippy once; the tests on every OS. Linux is what the owner develops on and
+  # gates releases; Windows and macOS report without blocking, since nobody tries them locally.
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os != 'ubuntu-24.04' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: ./.github/actions/setup-ffmpeg
+        with:
+          version: ${{ env.FFMPEG_VERSION }}
+          license: ${{ env.FFMPEG_LICENSE }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+          key: test-${{ inputs.app }}
+      - if: runner.os == 'Linux'
+        run: cargo fmt --all --check
+      - if: runner.os == 'Linux'
+        run: cargo clippy -p "$APP" -p pppsllc-common --all-targets --locked -- -D warnings
+      - run: cargo test -p "$APP" -p pppsllc-common --locked
+
+  build:
+    name: build (${{ matrix.name }})
+    needs: meta
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux builds on the oldest supported Ubuntu, so they run on older glibc too.
+          - { name: linux-x86_64, os: ubuntu-22.04, arch: x86_64 }
+          - { name: linux-aarch64, os: ubuntu-22.04-arm, arch: aarch64 }
+          - { name: windows-x86_64, os: windows-2025, arch: x86_64 }
+          - { name: macos-aarch64, os: macos-15, arch: arm64 }
+          - { name: macos-x86_64, os: macos-15-intel, arch: x86_64 }
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-ffmpeg
+        with:
+          version: ${{ env.FFMPEG_VERSION }}
+          license: ${{ env.FFMPEG_LICENSE }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+          key: release-${{ inputs.app }}-${{ matrix.name }}
+
+      - run: cargo build --release --locked -p "$APP"
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/appimagetool" \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${{ matrix.arch }}.AppImage"
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          APPIMAGETOOL="$RUNNER_TEMP/appimagetool" \
+            packaging/package-linux.sh "$APP" "${{ matrix.arch }}" "$FFMPEG_DIR"
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: packaging/package-macos.sh "$APP" "${{ needs.meta.outputs.version }}" "${{ matrix.arch }}"
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/package-windows.ps1 "$env:APP" "${{ matrix.arch }}" "$env:FFMPEG_DIR"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.app }}-${{ matrix.name }}
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.dmg
+            desktop/dist/*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: [meta, test, build]
+    if: needs.meta.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: ${{ inputs.app }}-*
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum -- * | tee SHA256SUMS.txt
+      - name: Release notes
+        env:
+          NAME: ${{ needs.meta.outputs.name }}
+        run: |
+          {
+            echo "**$NAME**, as a portable app: nothing to install."
+            echo
+            echo "The easiest way to get it, and keep it up to date, is **PPPSLLC Toolbox**: install it from the [latest release](https://github.com/$GITHUB_REPOSITORY/releases/latest) and it fetches this version for you."
+            echo "Or download it directly:"
+            echo
+            echo "| System | Download |"
+            echo "| --- | --- |"
+            echo "| Windows (64-bit) | \`$APP-windows-x86_64.zip\`: unzip, run \`$APP.exe\` |"
+            echo "| macOS (Apple Silicon / Intel) | \`$APP-macos-aarch64.dmg\` / \`$APP-macos-x86_64.dmg\` |"
+            echo "| Linux (x86_64 / ARM64) | \`$APP-linux-x86_64.AppImage\` / \`$APP-linux-aarch64.AppImage\` |"
+            echo
+            echo "The app isn't signed. Windows: SmartScreen > More info > Run anyway."
+            echo "macOS: right-click the app > Open, or \`xattr -dr com.apple.quarantine \"/Applications/$NAME.app\"\`."
+            echo "Linux: \`chmod +x\` the AppImage first."
+            if [[ $APP == pppsllc-kubrick ]]; then
+              echo
+              echo "PPPSLLC Kubrick includes FFmpeg ($FFMPEG_LICENSE build on Windows and Linux, Homebrew's on macOS)."
+            fi
+          } > notes.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ needs.meta.outputs.name }} ${{ needs.meta.outputs.version }}
+          body_path: notes.md
+          generate_release_notes: true
+          prerelease: ${{ contains(needs.meta.outputs.version, '-') }}
+          # The latest release is PPPSLLC Toolbox's (its updates are read from there), never this one.
+          make_latest: false
+          files: dist/*
+          fail_on_unmatched_files: true

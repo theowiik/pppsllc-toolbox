@@ -1,0 +1,113 @@
+name: Docker tools
+
+# The Docker tools: PPPSLLC CLI and PPPSLLC Mosh (cli/), PPPSLLC SFX (web/). Tests each project on its
+# own, checks the images build, and on main pushes them to ghcr.io/<owner>/pppsllc-toolbox/<slug>.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "cli/**"
+      - "web/**"
+      - "docker-compose.yml"
+      - ".github/workflows/docker-tools.yml"
+  pull_request:
+    paths:
+      - "cli/**"
+      - "web/**"
+      - "docker-compose.yml"
+      - ".github/workflows/docker-tools.yml"
+
+jobs:
+  # The Python projects; add new ones to the matrix.
+  test-python:
+    name: test (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [cli/pppsllc-cli, web/pppsllc-sfx]
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ffmpeg
+        if: matrix.project == 'cli/pppsllc-cli'
+        # heic conversion needs libheif's tools, not ffmpeg - and its codecs ship as
+        # separate plugins: libde265 reads heic, x265 writes it. Without them the heic
+        # tests skip themselves, so the versions here decide what actually gets covered.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ffmpeg libheif-examples libheif-plugin-libde265 libheif-plugin-x265
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - run: uv run ruff check
+      - run: uv run pytest
+
+  # PPPSLLC Mosh is Ruby, so it gets its own job instead of a slot in the uv matrix.
+  test-ruby:
+    name: test (cli/pppsllc-mosh)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cli/pppsllc-mosh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - uses: ruby/setup-ruby@v1
+        with:
+          working-directory: cli/pppsllc-mosh
+          bundler-cache: true
+      - run: bundle exec rake test
+
+  # The Docker images are the primary way to run these - make sure they still build.
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --profile cli build
+
+  # Push multi-arch images to GHCR on main, so the bare `docker run` one-liners have
+  # something to pull without cloning the repo.
+  # One-time setup after the first push: flip each package to Public in the
+  # GitHub UI (profile -> Packages -> package settings), or anonymous pulls 404.
+  publish:
+    name: publish (${{ matrix.slug }})
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test-python, test-ruby, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { slug: pppsllc-cli, path: cli/pppsllc-cli }
+          - { slug: pppsllc-mosh, path: cli/pppsllc-mosh }
+          - { slug: pppsllc-sfx, path: web/pppsllc-sfx }
+    steps:
+      - uses: actions/checkout@v4
+      # arm64 is built under QEMU emulation - slower, but covers Apple Silicon.
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./${{ matrix.path }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/${{ matrix.slug }}:latest
+            ghcr.io/${{ github.repository }}/${{ matrix.slug }}:sha-${{ github.sha }}
+          # Links the package to this repo on the GHCR page.
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=${{ matrix.slug }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.slug }}

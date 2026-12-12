@@ -1,8 +1,10 @@
+# The Docker tools of the toolbox: cli/ (one-off commands) and web/ (long-running sites).
+# The desktop apps in desktop/ are built with Nix instead (see desktop/README.md).
 services:
-  # Web UI for searching sound effects across sites: http://localhost:8000
-  #   docker compose up -d sfx-zzzone
-  sfx-zzzone:
-    build: ./sfx-zzzone
+  # PPPSLLC SFX: one search box for many sound-effect sites, on http://localhost:8000
+  #   docker compose up -d pppsllc-sfx
+  pppsllc-sfx:
+    build: ./web/pppsllc-sfx
     ports:
       - "8000:8000"
     restart: unless-stopped
@@ -15,29 +17,29 @@ services:
       interval: 30s
       timeout: 5s
       start_period: 10s
-    # Dev loop: `docker compose watch sfx-zzzone` syncs src/ and restarts on save.
+    # Dev loop: `docker compose watch pppsllc-sfx` syncs src/ and restarts on save.
     develop:
       watch:
         - action: sync+restart
-          path: ./sfx-zzzone/src
+          path: ./web/pppsllc-sfx/src
           target: /app/src
 
-  # Toolbox CLI - run one-off commands, files land in ./data.
-  # Use the ./peter wrapper, or the long form:
-  #   docker compose run --rm peter-cli yt mp3 <url>
-  peter-cli:
-    build: ./peter-cli
+  # PPPSLLC CLI: one-off media commands; files land in ./data.
+  # Use the bin/pppsllc-cli wrapper, or the long form:
+  #   docker compose run --rm pppsllc-cli yt mp3 <url>
+  pppsllc-cli:
+    build: ./cli/pppsllc-cli
     profiles: ["cli"] # keeps `docker compose up` from starting it
     volumes:
-      # TOOLBOX_DATA points /data at a folder outside the repo: `./peter --data <dir>`.
+      # TOOLBOX_DATA points /data at a folder outside the repo: `bin/pppsllc-cli --data <dir>`.
       - ${TOOLBOX_DATA:-./data}:/data
 
-  # Datamosh CLI - blank I-frames so scenes smear into each other.
-  # Use the ./mosh wrapper, or the long form:
-  #   docker compose run --rm datamosh clip.mp4
-  datamosh:
-    build: ./datamosh
+  # PPPSLLC Mosh: datamosh videos, so scenes smear into each other.
+  # Use the bin/pppsllc-mosh wrapper, or the long form:
+  #   docker compose run --rm pppsllc-mosh clip.mp4
+  pppsllc-mosh:
+    build: ./cli/pppsllc-mosh
     profiles: ["cli"] # keeps `docker compose up` from starting it
     volumes:
-      # TOOLBOX_DATA points /data at a folder outside the repo: `./mosh --data <dir>`.
+      # TOOLBOX_DATA points /data at a folder outside the repo: `bin/pppsllc-mosh --data <dir>`.
       - ${TOOLBOX_DATA:-./data}:/data

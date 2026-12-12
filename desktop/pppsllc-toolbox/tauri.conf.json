@@ -1,0 +1,53 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "PPPSLLC Toolbox",
+  "mainBinaryName": "pppsllc-toolbox",
+  "identifier": "com.pppsllc.pppsllc-toolbox",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "PPPSLLC Toolbox",
+        "width": 720,
+        "height": 460,
+        "minWidth": 520,
+        "minHeight": 380
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "shortDescription": "PPPSLLC Toolbox",
+    "longDescription": "Installs, updates and starts PPPSLLC Mozart and PPPSLLC Kubrick.",
+    "category": "Utility",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "signingIdentity": "-"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDNCNERGMTIzOENFNzhCRjgKUldUNGkrZU1JL0ZOTzlMSlViU3hDeDJjKzAvUy9xY0hVSE14SGd4Wm5XZ2hsNmpoNE1zWDFaKy8K",
+      "endpoints": [
+        "https://github.com/theowiik/pppsllc-toolbox/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

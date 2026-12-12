@@ -1,0 +1,46 @@
+name: PPPSLLC Mozart
+
+# Tests PPPSLLC Mozart and builds its portable downloads for Windows, macOS and Linux (the steps are in
+# desktop-app.yml). A release is made by pushing a tag that matches the version in
+# desktop/pppsllc-mozart/Cargo.toml:
+#
+#   git tag pppsllc-mozart-v0.3.0 && git push origin pppsllc-mozart-v0.3.0
+#
+# or by running this workflow by hand (Actions > PPPSLLC Mozart > Run workflow) with "release" ticked,
+# which tags the current commit with that version. Everything else (pushes to main, pull
+# requests) builds the downloads as workflow artifacts, without a release.
+
+on:
+  push:
+    branches: [main]
+    tags: ["pppsllc-mozart-v*"]
+    paths: &paths
+      - "desktop/pppsllc-mozart/**"
+      - "desktop/common/**"
+      - "desktop/packaging/**"
+      - "desktop/Cargo.toml"
+      - "desktop/Cargo.lock"
+      - ".github/workflows/pppsllc-mozart.yml"
+      - ".github/workflows/desktop-app.yml"
+      - ".github/actions/setup-ffmpeg/**"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Release the version in desktop/pppsllc-mozart/Cargo.toml (tags this commit)
+        type: boolean
+        default: false
+
+concurrency:
+  group: pppsllc-mozart-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  app:
+    uses: ./.github/workflows/desktop-app.yml
+    permissions:
+      contents: write
+    with:
+      app: pppsllc-mozart
+      release: ${{ inputs.release || false }}

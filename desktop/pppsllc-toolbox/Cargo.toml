@@ -1,0 +1,19 @@
+[package]
+name = "pppsllc-toolbox"
+version = "0.1.0"
+edition = "2024"
+description = "PPPSLLC Toolbox: installs, updates and starts the PPPSLLC apps"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "native-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
+tokio = { version = "1", features = ["sync", "time"] }
+zip = { version = "9.5.1", default-features = false, features = ["deflate"] }

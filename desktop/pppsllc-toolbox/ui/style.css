@@ -1,0 +1,286 @@
+/* The look of PPPSLLC Mozart and PPPSLLC Kubrick, so the toolbox reads as a third app of the
+   same family. Every value mirrors ../common/src/theme.rs: change them together. */
+
+@font-face {
+  font-family: "Geist";
+  src: url("fonts/Geist-Regular.ttf");
+  font-weight: 400;
+}
+@font-face {
+  font-family: "Geist";
+  src: url("fonts/Geist-SemiBold.ttf");
+  font-weight: 600 700;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("fonts/GeistMono-Regular.ttf");
+}
+
+:root {
+  --bg: rgb(24, 25, 28); /* BG */
+  --panel: rgb(33, 34, 38); /* PANEL */
+  --panel-hi: rgb(42, 43, 48); /* PANEL_HI */
+  --panel-dark: rgb(19, 20, 22); /* PANEL_DARK */
+  --header: rgb(38, 39, 44); /* HEADER */
+  --border: rgb(52, 53, 59); /* BORDER */
+  --button: rgb(48, 49, 55); /* BUTTON */
+  --button-hover: rgb(60, 61, 68); /* BUTTON_HOVER */
+  --button-active: rgb(72, 73, 82); /* BUTTON_ACTIVE */
+  --hover-stroke: rgb(85, 86, 94);
+  --text: rgb(212, 213, 217); /* TEXT */
+  --text-dim: rgb(136, 138, 147); /* TEXT_DIM */
+  --accent: rgb(240, 144, 58); /* ACCENT */
+  --selection: rgb(140, 85, 37); /* selection.bg_fill */
+  --red: rgb(240, 84, 84); /* RED */
+  --radius: 3px;
+  --sans: "Geist", system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, monospace;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+html,
+body {
+  height: 100%;
+}
+body {
+  margin: 0;
+  display: grid;
+  grid-template-rows: auto 1fr auto auto;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.4 var(--sans);
+  user-select: none;
+  cursor: default;
+}
+
+/* Buttons behave like egui's: flat fill, a light outline on hover, the accent while pressed. */
+button {
+  font: inherit;
+  color: var(--text);
+  background: var(--button);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  padding: 3px 8px;
+  min-height: 22px;
+}
+button:hover:not(:disabled) {
+  background: var(--button-hover);
+  border-color: var(--hover-stroke);
+  color: #fff;
+}
+button:active:not(:disabled) {
+  background: var(--button-active);
+  border-color: var(--accent);
+}
+button:disabled {
+  color: var(--text-dim);
+  opacity: 0.6;
+}
+button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* A panel header, like the apps'. */
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 10px;
+  background: var(--header);
+  border-bottom: 1px solid var(--border);
+}
+header img {
+  border-radius: 3px;
+}
+
+main {
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tool {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.icon {
+  border-radius: 10px;
+}
+.about {
+  min-width: 0;
+}
+h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.namesake {
+  margin-left: 4px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-dim);
+}
+.description {
+  margin: 1px 0 0;
+  color: var(--text-dim);
+}
+.status {
+  margin: 3px 0 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.status.error {
+  color: var(--red);
+}
+
+.actions {
+  display: flex;
+  gap: 6px;
+}
+/* The one thing to do next: Install, Update or Open. */
+.action {
+  min-width: 76px;
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 700;
+}
+.action:hover:not(:disabled) {
+  background: rgb(255, 176, 64); /* SELECT */
+  border-color: transparent;
+  color: var(--bg);
+}
+.action:active:not(:disabled) {
+  background: var(--accent);
+  border-color: #fff;
+}
+.action:disabled {
+  background: var(--button);
+}
+.versions-toggle[aria-expanded="true"] {
+  background: var(--button-active);
+}
+
+.progress {
+  grid-column: 1 / -1;
+  height: 3px;
+  margin-top: 6px;
+  background: var(--panel-dark);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.bar {
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+  transition: width 200ms;
+}
+.progress.unpacking .bar {
+  width: 100%;
+  animation: pulse 900ms ease-in-out infinite alternate;
+}
+@keyframes pulse {
+  from {
+    opacity: 0.45;
+  }
+}
+
+/* Every version, as a row of small buttons; the one in use carries the selection colour. */
+.versions {
+  grid-column: 1 / -1;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--border);
+}
+.versions li {
+  display: flex;
+}
+.versions li > button {
+  border-radius: 0;
+}
+.versions li > button:first-child {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+.versions li > button:last-child {
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+.versions li.selected > button {
+  background: var(--selection);
+  color: #fff;
+}
+.versions .note {
+  margin-left: 6px;
+  color: var(--accent);
+  font-size: 11px;
+}
+.versions .remove {
+  border-left: 1px solid var(--bg);
+  color: var(--text-dim);
+}
+.versions .remove:hover:not(:disabled) {
+  color: var(--red);
+}
+.versions .empty {
+  color: var(--text-dim);
+}
+
+#problem {
+  margin: 0 12px 8px;
+  color: var(--red);
+}
+
+/* A status bar along the bottom. */
+footer {
+  display: flex;
+  font-family: var(--mono);
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  background: var(--panel-dark);
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+#toolbox-version {
+  margin-right: auto;
+}
+footer button {
+  font-family: var(--sans);
+  font-size: 11px;
+  min-height: 20px;
+  padding: 1px 8px;
+}
+#toolbox-update {
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 700;
+}
+
+/* Version numbers are monospaced, like times and numbers in the apps. */
+.versions .pick {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.versions .note {
+  font-family: var(--sans);
+}

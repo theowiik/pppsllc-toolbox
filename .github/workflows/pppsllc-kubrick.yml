@@ -1,0 +1,46 @@
+name: PPPSLLC Kubrick
+
+# Tests PPPSLLC Kubrick and builds its portable downloads for Windows, macOS and Linux (the steps are in
+# desktop-app.yml). A release is made by pushing a tag that matches the version in
+# desktop/pppsllc-kubrick/Cargo.toml:
+#
+#   git tag pppsllc-kubrick-v0.3.0 && git push origin pppsllc-kubrick-v0.3.0
+#
+# or by running this workflow by hand (Actions > PPPSLLC Kubrick > Run workflow) with "release" ticked,
+# which tags the current commit with that version. Everything else (pushes to main, pull
+# requests) builds the downloads as workflow artifacts, without a release.
+
+on:
+  push:
+    branches: [main]
+    tags: ["pppsllc-kubrick-v*"]
+    paths: &paths
+      - "desktop/pppsllc-kubrick/**"
+      - "desktop/common/**"
+      - "desktop/packaging/**"
+      - "desktop/Cargo.toml"
+      - "desktop/Cargo.lock"
+      - ".github/workflows/pppsllc-kubrick.yml"
+      - ".github/workflows/desktop-app.yml"
+      - ".github/actions/setup-ffmpeg/**"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Release the version in desktop/pppsllc-kubrick/Cargo.toml (tags this commit)
+        type: boolean
+        default: false
+
+concurrency:
+  group: pppsllc-kubrick-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  app:
+    uses: ./.github/workflows/desktop-app.yml
+    permissions:
+      contents: write
+    with:
+      app: pppsllc-kubrick
+      release: ${{ inputs.release || false }}
