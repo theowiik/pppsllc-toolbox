@@ -79,12 +79,13 @@ The `pppsllc-cli` and `pppsllc-mosh` compose services use the `cli` profile, so 
 
 One workflow per thing that ships (`docs/releasing.md` has the how-to):
 
-- `docker-tools.yml`: tests the Docker tools, checks `docker compose build`, and on every push to main publishes multi-arch (amd64 + arm64, via QEMU) images to `ghcr.io/theowiik/pppsllc-toolbox/<slug>` (`:latest` + `:sha-<sha>`).
+- `docker-tools.yml`: tests the Docker tools, builds each image on native amd64 and arm64 runners (no QEMU; BuildKit layers cached in GitHub's cache, written only by main), and on every push to main joins the halves and publishes multi-arch images to `ghcr.io/theowiik/pppsllc-toolbox/<slug>` (`:latest` + `:sha-<sha>`).
   Each package must be flipped to **Public** once in the GitHub UI after its first push, or anonymous pulls 404.
   The no-clone story is deliberately nothing more than the plain `docker run` one-liners in README's "without cloning" section: no install scripts, no wrapper distribution; the owner prefers one explicit command that is identical across OSes.
 - `pppsllc-mozart.yml`, `pppsllc-kubrick.yml`: one per app, both calling `desktop-app.yml`. Pushes only test the app on Linux; Windows and macOS tests and the portable downloads run only for a release or a manual run. An `<app>-vX.Y.Z` tag (or a manual run with "release") publishes them with `make_latest: false`.
 - `pppsllc-toolbox.yml`: tests the toolbox; a manual run with "release" publishes it as the repository's **latest** release, which installed copies read their updates from.
 - `.github/actions/setup-ffmpeg`: the shared FFmpeg the desktop builds link against.
+- Caching: rust-cache in every Rust job saves only on main (pull requests and tags read main's caches, and the repository gets 10 GB) and also on failure; setup-uv and setup-ruby cache by lockfile. Release builds only warm up on main through a manual run without "release", so do one before a release if the cache has gone cold.
 - Every action is pinned to a commit hash with its version in a comment (`uses: owner/action@<sha> # v1.2.3`); keep it that way for new steps. `.github/dependabot.yml` bumps them, and every lockfile, once a month in one grouped pull request per ecosystem.
 - App and toolbox releases carry build provenance (`actions/attest-build-provenance`), which needs `id-token: write` and `attestations: write`: in `desktop-app.yml`'s release job and in both calling workflows, since a called workflow can't get more permissions than its caller grants.
 
