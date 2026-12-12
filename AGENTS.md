@@ -82,7 +82,7 @@ One workflow per thing that ships (`docs/releasing.md` has the how-to):
 - `docker-tools.yml`: tests the Docker tools, checks `docker compose build`, and on every push to main publishes multi-arch (amd64 + arm64, via QEMU) images to `ghcr.io/theowiik/pppsllc-toolbox/<slug>` (`:latest` + `:sha-<sha>`).
   Each package must be flipped to **Public** once in the GitHub UI after its first push, or anonymous pulls 404.
   The no-clone story is deliberately nothing more than the plain `docker run` one-liners in README's "without cloning" section: no install scripts, no wrapper distribution; the owner prefers one explicit command that is identical across OSes.
-- `pppsllc-mozart.yml`, `pppsllc-kubrick.yml`: one per app, both calling `desktop-app.yml`. Test the app on Linux, Windows and macOS and build its portable downloads; an `<app>-vX.Y.Z` tag (or a manual run with "release") publishes them with `make_latest: false`.
+- `pppsllc-mozart.yml`, `pppsllc-kubrick.yml`: one per app, both calling `desktop-app.yml`. Pushes test the app on Linux, Windows and macOS; the portable downloads are only built for a release or a manual run. An `<app>-vX.Y.Z` tag (or a manual run with "release") publishes them with `make_latest: false`.
 - `pppsllc-toolbox.yml`: tests the toolbox; a manual run with "release" publishes it as the repository's **latest** release, which installed copies read their updates from.
 - `.github/actions/setup-ffmpeg`: the shared FFmpeg the desktop builds link against.
 

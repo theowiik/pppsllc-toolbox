@@ -78,7 +78,7 @@ Settings that belong to one computer live in the OS config folder under the app'
 ## Releases
 
 Each app has a workflow, `../.github/workflows/pppsllc-mozart.yml` and `pppsllc-kubrick.yml`, with the shared steps in `desktop-app.yml`.
-It tests the app on Linux, Windows and macOS, and builds its downloads on every push to `main` that touches it (find them under the run's Artifacts).
+It tests the app on Linux, Windows and macOS, on every push to `main` that touches it. The downloads are only built for a release, or when you run the workflow by hand without "release" ticked (find them under the run's Artifacts).
 To publish a release, bump `version` in the app's `Cargo.toml`, then either push a matching tag:
 
 ```sh

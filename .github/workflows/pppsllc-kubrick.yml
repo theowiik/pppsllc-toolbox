@@ -7,8 +7,8 @@ name: PPPSLLC Kubrick
 #   git tag pppsllc-kubrick-v0.3.0 && git push origin pppsllc-kubrick-v0.3.0
 #
 # or by running this workflow by hand (Actions > PPPSLLC Kubrick > Run workflow) with "release" ticked,
-# which tags the current commit with that version. Everything else (pushes to main, pull
-# requests) builds the downloads as workflow artifacts, without a release.
+# which tags the current commit with that version. A manual run without "release" builds the
+# downloads as workflow artifacts, to try them. Pushes to main and pull requests only run the tests.
 
 on:
   push:
