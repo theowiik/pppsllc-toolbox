@@ -23,7 +23,7 @@ Nothing to install: FFmpeg and everything else the app needs is inside.
 | System | File | Then |
 | --- | --- | --- |
 | Windows (64-bit) | `<app>-windows-x86_64.zip` | Unzip anywhere and run `<app>.exe` |
-| macOS (Apple Silicon / Intel) | `<app>-macos-aarch64.dmg` / `<app>-macos-x86_64.dmg` | Drag the app into Applications |
+| macOS (Apple Silicon) | `<app>-macos-aarch64.dmg` | Drag the app into Applications |
 | Linux (x86_64 / ARM64) | `<app>-linux-<arch>.AppImage` | `chmod +x` it and run it |
 
 `<app>` is `pppsllc-mozart` or `pppsllc-kubrick`.

@@ -44,7 +44,7 @@ It runs on pushes and pull requests that touch the app, `common/`, `packaging/` 
 
 - `test`: `cargo fmt --check` and clippy with `-D warnings` on Linux, `cargo test` on Linux, each for the app and `pppsllc-common`; Windows and macOS are tested too, but only for a release or a manual run.
   Only the Linux leg blocks a release; the others are `continue-on-error`, so read their results.
-- `build`: only for a release or a manual run (pushes and pull requests stop after `test`). Release builds on `ubuntu-22.04` (x86_64) and `ubuntu-22.04-arm`, `windows-2025`, `macos-15` (arm64) and `macos-15-intel`, packaged by the scripts in `packaging/` and uploaded as artifacts.
+- `build`: only for a release or a manual run (pushes and pull requests stop after `test`). Release builds on `ubuntu-22.04` (x86_64) and `ubuntu-22.04-arm`, `windows-2025` and `macos-15` (arm64; no Intel Mac builds, since Homebrew compiles FFmpeg from source there, which takes hours), packaged by the scripts in `packaging/` and uploaded as artifacts.
 - `release`: only for an `<app>-vX.Y.Z` tag, or a manual run with "release" ticked; the version must equal `version` in the app's own `Cargo.toml`.
 
 How the downloads stay portable:
