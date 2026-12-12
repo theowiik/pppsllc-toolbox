@@ -85,6 +85,8 @@ One workflow per thing that ships (`docs/releasing.md` has the how-to):
 - `pppsllc-mozart.yml`, `pppsllc-kubrick.yml`: one per app, both calling `desktop-app.yml`. Pushes only test the app on Linux; Windows and macOS tests and the portable downloads run only for a release or a manual run. An `<app>-vX.Y.Z` tag (or a manual run with "release") publishes them with `make_latest: false`.
 - `pppsllc-toolbox.yml`: tests the toolbox; a manual run with "release" publishes it as the repository's **latest** release, which installed copies read their updates from.
 - `.github/actions/setup-ffmpeg`: the shared FFmpeg the desktop builds link against.
+- Every action is pinned to a commit hash with its version in a comment (`uses: owner/action@<sha> # v1.2.3`); keep it that way for new steps. `.github/dependabot.yml` bumps them, and every lockfile, once a month in one grouped pull request per ecosystem.
+- App and toolbox releases carry build provenance (`actions/attest-build-provenance`), which needs `id-token: write` and `attestations: write`: in `desktop-app.yml`'s release job and in both calling workflows, since a called workflow can't get more permissions than its caller grants.
 
 Each workflow only runs for changes to its own folders.
 

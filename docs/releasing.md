@@ -42,6 +42,15 @@ Once the release is out, the toolbox offers it to everyone.
 Nothing to do: merging to `main` publishes.
 After an image's very first push, flip its package to **Public** once in the GitHub UI (profile ▸ Packages ▸ package settings), or anonymous pulls fail with 404.
 
+## Checking a download
+
+Every app and toolbox release carries build provenance: a signature saying which workflow, in this repository and from which commit, built each file.
+Anyone can check a download with:
+
+```sh
+gh attestation verify pppsllc-kubrick-linux-x86_64.zip --repo theowiik/pppsllc-toolbox
+```
+
 ## File names
 
 Downloads are `<slug>-<os>-<arch>.<ext>` with no version in the name; [`naming.md`](naming.md#downloads) has the rule.

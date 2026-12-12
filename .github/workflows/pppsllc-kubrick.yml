@@ -41,6 +41,8 @@ jobs:
     uses: ./.github/workflows/desktop-app.yml
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     with:
       app: pppsllc-kubrick
       release: ${{ inputs.release || false }}

@@ -1,0 +1,47 @@
+# Opens pull requests when a dependency has an update: once a month, with each ecosystem's updates
+# grouped into one pull request, so it stays quiet. The actions are pinned to commit hashes;
+# Dependabot moves the hash and the version comment next to it together.
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directories: ["/", "/.github/actions/*"]
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # The desktop apps' workspace and PPPSLLC Toolbox, each with its own Cargo.lock.
+  - package-ecosystem: cargo
+    directories: ["/desktop", "/desktop/pppsllc-toolbox"]
+    schedule:
+      interval: monthly
+    groups:
+      cargo:
+        patterns: ["*"]
+
+  - package-ecosystem: uv
+    directories: ["/cli/pppsllc-cli", "/web/pppsllc-sfx"]
+    schedule:
+      interval: monthly
+    groups:
+      python:
+        patterns: ["*"]
+
+  - package-ecosystem: bundler
+    directory: /cli/pppsllc-mosh
+    schedule:
+      interval: monthly
+    groups:
+      ruby:
+        patterns: ["*"]
+
+  # The base images in each tool's Dockerfile.
+  - package-ecosystem: docker
+    directories: ["/cli/pppsllc-cli", "/cli/pppsllc-mosh", "/web/pppsllc-sfx"]
+    schedule:
+      interval: monthly
+    groups:
+      docker:
+        patterns: ["*"]
