@@ -408,16 +408,17 @@ pub fn has_audio(project: &Project) -> bool {
     project.tracks_of(TrackKind::Audio).iter().any(|&t| {
         let t = &project.tracks[t];
         t.enabled
-            && t.clips
-                .iter()
-                .any(|c| project.clip_media(c).is_some_and(|(_, i)| i.has_audio))
+            && t.clips.iter().any(|c| {
+                matches!(c.source, crate::model::ClipSource::Timeline { .. })
+                    || project.clip_media(c).is_some_and(|(_, i)| i.has_audio)
+            })
     })
 }
 
 /// Media the export needs but can't find (still syncing, moved or deleted).
 pub fn missing_media(project: &Project) -> Vec<String> {
     project
-        .used_media()
+        .active_media()
         .into_iter()
         .filter(|rel| !project.media_path(rel).is_file())
         .map(String::from)
@@ -896,6 +897,15 @@ mod tests {
 
     #[test]
     fn exports_video_with_audio_transition_text_and_keyframes() {
+        check_export(false);
+    }
+
+    #[test]
+    fn exports_nested_picture_and_sound() {
+        check_export(true);
+    }
+
+    fn check_export(nested: bool) {
         let (mut p, rels) = testutil::project_with(&[testutil::counter(), testutil::bars()]);
         p.settings.width = 320;
         p.settings.height = 180;
@@ -914,7 +924,19 @@ mod tests {
             props.zoom.toggle_key(40);
             props.zoom.set(40, 1.5);
         }
-        let out = testutil::media_dir().join("export-test.mp4");
+        if nested {
+            let ids = p
+                .tracks
+                .iter()
+                .flat_map(|t| t.clips.iter().map(|c| c.id))
+                .collect();
+            p.nest(&ids).unwrap();
+        }
+        let out = testutil::media_dir().join(if nested {
+            "export-nested.mp4"
+        } else {
+            "export-test.mp4"
+        });
         let codecs = detect_codecs();
         assert!(codecs.contains(&VideoCodec::H264), "{codecs:?}");
         let settings = ExportSettings {
@@ -955,6 +977,9 @@ mod tests {
         let peak = buf.iter().fold(0f32, |m, s| m.max(s.abs()));
         assert!(peak > 0.1, "{peak}");
 
+        if nested {
+            return;
+        }
         // ProRes goes into a MOV with PCM audio.
         let mov = testutil::media_dir().join("export-test.mov");
         let settings = ExportSettings {

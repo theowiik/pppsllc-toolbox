@@ -17,7 +17,7 @@ pub const EXTENSION: &str = "vproj";
 /// The `format` field of every project file.
 pub const FORMAT: &str = "video-editor-project";
 /// The newest file format version this build reads and the one it writes.
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 
 // ---------------------------------------------------------------------------------------------
 // Time
@@ -489,6 +489,9 @@ pub enum ClipSource {
     Media {
         path: String,
     },
+    Timeline {
+        id: Id,
+    },
     Text(TextStyle),
     Solid {
         #[serde(with = "hex_color")]
@@ -864,9 +867,18 @@ impl Default for ProjectSettings {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Timeline {
+    pub tracks: Vec<Track>,
+    pub mark_in: Option<i64>,
+    pub mark_out: Option<i64>,
+}
+
 /// The parts of a project that undo/redo restores.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EditState {
+    pub timelines: BTreeMap<Id, Timeline>,
+    pub active: Id,
     pub settings: ProjectSettings,
     pub tracks: Vec<Track>,
     pub mark_in: Option<i64>,
@@ -878,6 +890,11 @@ pub struct Project {
     /// Always [`FORMAT`]; lets other tools recognise the file.
     pub format: String,
     pub version: u32,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub timelines: BTreeMap<Id, Timeline>,
+    // The active tracks live in Project.tracks. Main is always active on disk.
+    #[serde(skip)]
+    pub active: Id,
     pub name: String,
     pub settings: ProjectSettings,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -909,7 +926,9 @@ impl Project {
     pub fn new() -> Self {
         let mut p = Project {
             format: FORMAT.into(),
-            version: FORMAT_VERSION,
+            version: 1,
+            active: 0,
+            timelines: BTreeMap::new(),
             name: "Untitled".into(),
             settings: ProjectSettings::default(),
             mark_in: None,
@@ -936,7 +955,12 @@ impl Project {
         let used = self.used_media();
         let mut p = self.clone();
         p.format = FORMAT.into();
-        p.version = FORMAT_VERSION;
+        p.switch_timeline(0);
+        p.version = if p.timelines.is_empty() {
+            1
+        } else {
+            FORMAT_VERSION
+        };
         p.media.retain(|k, _| used.contains(k.as_str()));
         let mut s = serde_json::to_string_pretty(&p).expect("project serializes");
         s.push('\n');
@@ -956,6 +980,10 @@ impl Project {
         }
         let mut p: Project = serde_json::from_value(v)?;
         p.root = root.to_path_buf();
+        anyhow::ensure!(
+            !p.timelines.contains_key(&0) && p.valid_timelines(),
+            "Invalid, circular or excessively deep timeline reference"
+        );
         p.fix_ids();
         p.validate();
         Ok(p)
@@ -972,15 +1000,170 @@ impl Project {
         join_relative(&self.root, rel)
     }
 
-    /// Paths of the media files the timeline uses.
+    /// Media needed by this edit, excluding detached timelines and other edits.
+    pub fn active_media(&self) -> BTreeSet<&str> {
+        let mut files = BTreeSet::new();
+        let mut visited = BTreeSet::new();
+        let mut pending = vec![&self.tracks];
+        while let Some(tracks) = pending.pop() {
+            for c in tracks.iter().flat_map(|t| &t.clips) {
+                if let Some(path) = c.media() {
+                    files.insert(path);
+                }
+                if let ClipSource::Timeline { id } = c.source
+                    && visited.insert(id)
+                    && let Some(child) = self.timelines.get(&id)
+                {
+                    pending.push(&child.tracks);
+                }
+            }
+        }
+        files
+    }
+
+    /// Media referenced anywhere in the project.
     pub fn used_media(&self) -> BTreeSet<&str> {
-        self.tracks
-            .iter()
+        self.all_tracks()
             .flat_map(|t| t.clips.iter().filter_map(|c| c.media()))
             .collect()
     }
 
     // -----------------------------------------------------------------------------------------
+
+    fn all_tracks(&self) -> impl Iterator<Item = &Track> {
+        self.tracks
+            .iter()
+            .chain(self.timelines.values().flat_map(|t| &t.tracks))
+    }
+
+    pub fn switch_timeline(&mut self, id: Id) {
+        let Some(mut other) = self.timelines.remove(&id) else {
+            return;
+        };
+        std::mem::swap(&mut self.tracks, &mut other.tracks);
+        std::mem::swap(&mut self.mark_in, &mut other.mark_in);
+        std::mem::swap(&mut self.mark_out, &mut other.mark_out);
+        self.timelines.insert(self.active, other);
+        self.active = id;
+    }
+
+    // Check every timeline, including ones no longer placed on the main timeline.
+    pub fn valid_timelines(&self) -> bool {
+        fn depth(
+            p: &Project,
+            id: Id,
+            level: usize,
+            seen: &mut BTreeMap<Id, usize>,
+        ) -> Option<usize> {
+            if level > 16 {
+                return None;
+            }
+            if let Some(&d) = seen.get(&id) {
+                return (d > 0).then_some(d);
+            }
+            seen.insert(id, 0);
+            let tracks = if id == p.active {
+                &p.tracks
+            } else {
+                &p.timelines.get(&id)?.tracks
+            };
+            let mut d = 1;
+            for c in tracks.iter().flat_map(|t| &t.clips) {
+                if let ClipSource::Timeline { id: child } = c.source {
+                    d = d.max(1 + depth(p, child, level + 1, seen)?);
+                }
+            }
+            seen.insert(id, d);
+            Some(d)
+        }
+        let mut seen = BTreeMap::new();
+        std::iter::once(self.active)
+            .chain(self.timelines.keys().copied())
+            .all(|id| depth(self, id, 1, &mut seen).is_some_and(|d| d <= 16))
+    }
+
+    pub fn nest(&mut self, ids: &BTreeSet<Id>) -> Result<Vec<Id>, &'static str> {
+        let mut start = i64::MAX;
+        let mut end = 0;
+        let mut destinations = BTreeSet::new();
+        for (i, t) in self.tracks.iter().enumerate() {
+            for c in t.clips.iter().filter(|c| ids.contains(&c.id)) {
+                if t.locked {
+                    return Err("Unlock selected tracks first");
+                }
+                start = start.min(c.start);
+                end = end.max(c.end());
+                if !destinations
+                    .iter()
+                    .any(|&j: &usize| self.tracks[j].kind == t.kind)
+                {
+                    destinations.insert(i);
+                }
+            }
+        }
+        if destinations.is_empty() {
+            return Err("Select clips to nest first");
+        }
+        for &i in &destinations {
+            if self.tracks[i]
+                .clips
+                .iter()
+                .any(|c| !ids.contains(&c.id) && c.start < end && c.end() > start)
+            {
+                return Err("Selection would cover other clips on the same track");
+            }
+        }
+        let before = self.edit_state();
+        let id = self.alloc_id();
+        let mut child = Timeline::default();
+        for i in 0..self.tracks.len() {
+            let track_id = self.alloc_id();
+            let t = &mut self.tracks[i];
+            let mut clips = Vec::new();
+            t.clips.retain(|c| {
+                if !ids.contains(&c.id) {
+                    return true;
+                }
+                let mut moved = c.clone();
+                moved.start -= start;
+                if clips
+                    .last()
+                    .is_none_or(|prev: &Clip| prev.end() != moved.start)
+                {
+                    moved.transition_in = None;
+                }
+                clips.push(moved);
+                false
+            });
+            child.tracks.push(Track {
+                id: track_id,
+                kind: t.kind,
+                enabled: t.enabled,
+                locked: false,
+                clips,
+            });
+        }
+        self.timelines.insert(id, child);
+        let link = (destinations.len() > 1).then(|| self.alloc_id());
+        let mut made = Vec::new();
+        for i in destinations {
+            let mut c = Clip::new(
+                self.alloc_id(),
+                start,
+                end - start,
+                ClipSource::Timeline { id },
+            );
+            c.link = link;
+            made.push(c.id);
+            self.insert_clip(i, c);
+        }
+        if !self.valid_timelines() {
+            self.restore(before);
+            return Err("Timeline nesting limit reached");
+        }
+        self.validate();
+        Ok(made)
+    }
 
     pub fn alloc_id(&mut self) -> Id {
         let id = self.next_id;
@@ -990,8 +1173,10 @@ impl Project {
 
     /// Makes sure `next_id` is above every id in use (after loading a file).
     pub fn fix_ids(&mut self) {
-        let mut max = 0;
-        for t in &self.tracks {
+        let mut max = self
+            .active
+            .max(self.timelines.keys().copied().max().unwrap_or(0));
+        for t in self.all_tracks() {
             max = max.max(t.id);
             for c in &t.clips {
                 max = max.max(c.id).max(c.link.unwrap_or(0));
@@ -1002,6 +1187,8 @@ impl Project {
 
     pub fn edit_state(&self) -> EditState {
         EditState {
+            active: self.active,
+            timelines: self.timelines.clone(),
             settings: self.settings.clone(),
             tracks: self.tracks.clone(),
             mark_in: self.mark_in,
@@ -1010,6 +1197,8 @@ impl Project {
     }
 
     pub fn restore(&mut self, s: EditState) {
+        self.active = s.active;
+        self.timelines = s.timelines;
         self.settings = s.settings;
         self.tracks = s.tracks;
         self.mark_in = s.mark_in;
@@ -1133,12 +1322,24 @@ impl Project {
 
     /// Source length limit for a clip in timeline frames (`None` = unlimited).
     pub fn source_len(&self, clip: &Clip) -> Option<i64> {
+        if let ClipSource::Timeline { id } = clip.source {
+            let end = self
+                .timelines
+                .get(&id)?
+                .tracks
+                .iter()
+                .map(Track::end)
+                .max()
+                .unwrap_or(0);
+            return Some(end.max(clip.offset + clip.duration));
+        }
         self.clip_media(clip)
             .and_then(|(_, info)| info.len_frames(self.fps()))
     }
 
     pub fn clip_name(&self, clip: &Clip) -> String {
         match &clip.source {
+            ClipSource::Timeline { id } => format!("Timeline {id}"),
             ClipSource::Media { path } => file_name(path).to_string(),
             ClipSource::Text(t) => {
                 let first = t.text.lines().next().unwrap_or("").trim();

@@ -169,7 +169,8 @@ A unit test (`format_doc_example_loads` in `src/model.rs`) loads the example bel
 | Key | Meaning |
 | --- | --- |
 | `format` | Always `"video-editor-project"`. |
-| `version` | `1`. It goes up only when old readers would misunderstand a file; new optional keys don't change it. |
+| `version` | `1` for a single timeline, `2` when the project contains nested timelines. |
+| `timelines` | Optional map from timeline IDs to objects containing `tracks`, `mark_in` and `mark_out`. The top-level tracks and marks always hold the main timeline. |
 | `name` | The project's name. |
 | `settings` | `width` and `height` in pixels, `fps` as a fraction (`30000`/`1001` for 29.97), `sample_rate` in Hz. |
 | `mark_in`, `mark_out` | Optional in and out points (frames). |
@@ -200,6 +201,11 @@ Clips on one track never overlap.
 - `{"type": "media", "path": "Video/a.mp4"}`: a file in the project folder, path relative and `/`-separated on every OS.
 - `{"type": "text", …}`: a title: `text`, `font` (`sans`, `sans_bold`, `display`, `condensed`, `serif`, `mono`), `size` (pixels at project size), `color`, `align` (`left`, `center`, `right`), `outline` (width in pixels), `outline_color`, `shadow`, `background`, `background_color`.
 - `{"type": "solid", "color": "#1e3c6e"}`: a full-frame colour.
+- `{"type": "timeline", "id": 12}` plays the video or audio of timeline 12 according to the containing track.
+  All timelines share project settings, media and the ID allocator.
+  A child frame is the parent frame minus the clip start plus its offset.
+  References must resolve within the project and cannot form cycles.
+  The nesting limit is 16 timelines including the main timeline.
 
 Colours are `"#rrggbb"`, or `"#rrggbbaa"` with transparency.
 

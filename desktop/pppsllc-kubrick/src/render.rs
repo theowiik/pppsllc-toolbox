@@ -529,20 +529,29 @@ impl Compositor {
             h,
             s: h as f32 / project.settings.height.max(1) as f32,
         };
-        for ti in project.tracks_of(TrackKind::Video) {
-            let track = &project.tracks[ti];
+        self.draw_tracks(&mut out, &ctx, &project.tracks, frames);
+        out
+    }
+
+    fn draw_tracks(
+        &mut self,
+        out: &mut Canvas,
+        ctx: &Ctx,
+        tracks: &[Track],
+        frames: &mut dyn FrameProvider,
+    ) {
+        for track in tracks.iter().filter(|t| t.kind == TrackKind::Video) {
             if !track.enabled {
                 continue;
             }
-            match active_at(track, frame) {
+            match active_at(track, ctx.frame) {
                 None => {}
-                Some(Active::One(c)) => self.draw(&mut out, &ctx, c, frames, Xf::default()),
+                Some(Active::One(c)) => self.draw(out, ctx, c, frames, Xf::default()),
                 Some(Active::Transition { a, b, kind, p }) => {
-                    self.transition(&mut out, &ctx, a, b, kind, p.clamp(0.0, 1.0), frames)
+                    self.transition(out, ctx, a, b, kind, p.clamp(0.0, 1.0), frames)
                 }
             }
         }
-        out
     }
 
     fn draw(
@@ -563,6 +572,25 @@ impl Compositor {
         let zoom = t.zoom * xf.scale;
         let sampled = needs_sampler(clip, t.rotation, xf.scale);
         match &clip.source {
+            ClipSource::Timeline { id } => {
+                let Some(child) = ctx.project.timelines.get(id) else {
+                    return;
+                };
+                let local = Ctx {
+                    frame: clip.offset + ctx.frame - clip.start,
+                    ..*ctx
+                };
+                let mut layer = Canvas::new(ctx.w, ctx.h);
+                self.draw_tracks(&mut layer, &local, &child.tracks, frames);
+                let src = Src {
+                    data: layer.bytes(),
+                    w: ctx.w,
+                    h: ctx.h,
+                    premul: true,
+                    opaque: false,
+                };
+                draw_transformed(dst, &src, cx, cy, zoom, t.rotation, opacity);
+            }
             ClipSource::Media { path: rel } => {
                 let Some(info) = ctx.project.media.get(rel) else {
                     self.draw_offline(dst, ctx, rel, (cx, cy), (ctx.w, ctx.h), opacity);
@@ -831,6 +859,36 @@ mod tests {
         let i = ((y * c.w + x) * 4) as usize;
         let b = c.bytes();
         [b[i], b[i + 1], b[i + 2], b[i + 3]]
+    }
+
+    #[test]
+    fn nested_timeline_edits_save_from_inside_and_render_in_parent() {
+        let mut p = Project::new();
+        let red = [255, 0, 0, 255];
+        let first = solid(&mut p, 0, 10, 10, red);
+        let last = solid(&mut p, 0, 20, 10, red);
+        let made = p.nest(&[first, last].into()).unwrap();
+        let ClipSource::Timeline { id } = p.clip(made[0]).unwrap().source else {
+            panic!()
+        };
+        p.switch_timeline(id);
+        assert_eq!(p.clip(last).unwrap().start, 10);
+        let green = [0, 255, 0, 255];
+        p.clip_mut(last).unwrap().source = ClipSource::Solid { color: green };
+        let json = p.to_json();
+        let mut saved = Project::from_json(&json, std::path::Path::new(".")).unwrap();
+        assert_eq!(saved.active, 0);
+        let mut comp = Compositor::new();
+        for (frame, color) in [(9, [0, 0, 0, 255]), (12, red), (22, green)] {
+            assert_eq!(
+                pixel(&comp.render(&saved, frame, 64, 36, &mut NoFrames), 5, 5),
+                color
+            );
+        }
+        saved.switch_timeline(id);
+        saved.clip_mut(last).unwrap().source = ClipSource::Timeline { id };
+        assert!(!saved.valid_timelines());
+        assert!(Project::from_json(&saved.to_json(), std::path::Path::new(".")).is_err());
     }
 
     #[test]

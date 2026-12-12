@@ -5,6 +5,7 @@ pub mod dsp;
 pub mod effects;
 pub mod engine;
 pub mod instruments;
+pub mod recording;
 pub mod render;
 
 use std::sync::Arc;

@@ -30,7 +30,7 @@ Keep IDs when moving items, remove them on completion and never reuse retired ID
 
 - [x] Arrange repeating patterns in the playlist and mute individual tracks.
 - [ ] `MOZ-013` Place audio clips directly in the playlist and trim, split and fade their waveforms.
-- [ ] `MOZ-014` Record microphones and instruments onto playlist tracks.
+- [x] Record microphones and instruments onto playlist tracks.
 - [ ] `MOZ-019` Draw automation clips for volume, pan, instrument controls and effects.
 
 ### Instruments and plugins
@@ -90,7 +90,7 @@ Keep IDs when moving items, remove them on completion and never reuse retired ID
 - [x] Trim edges, split clips, ripple delete, copy, paste, snap and undo edits.
 - [x] Hide, mute or lock tracks and mark timeline in and out points.
 - [ ] `KUB-022` Add timeline markers for beats, chapters and editing notes.
-- [ ] `KUB-023` Nest timelines inside other timelines.
+- [x] Nest timelines inside other timelines.
 - [ ] `KUB-046` Customize keyboard shortcuts.
 
 ### Clip speed and direction

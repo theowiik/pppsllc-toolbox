@@ -29,6 +29,7 @@ pub enum PlayMode {
 
 /// Messages from the GUI to the audio thread.
 pub enum Command {
+    Recording(bool),
     Project(Box<Project>),
     Play,
     /// Stop and go back to where playback started.
@@ -140,6 +141,7 @@ pub struct Engine {
     start_pos: f64,
     /// Loop at the end of the song or pattern (off for offline rendering).
     pub looping: bool,
+    recording: bool,
     /// Set when the end is reached with looping off.
     pub finished: bool,
     metronome: bool,
@@ -180,6 +182,7 @@ impl Engine {
             pos: 0.0,
             start_pos: 0.0,
             looping: true,
+            recording: false,
             finished: false,
             metronome: false,
             voices: (0..MAX_VOICES).map(|_| Voice::new()).collect(),
@@ -276,6 +279,7 @@ impl Engine {
 
     pub fn apply(&mut self, cmd: Command) {
         match cmd {
+            Command::Recording(on) => self.recording = on,
             Command::Project(p) => {
                 let old = std::mem::replace(&mut self.project, p);
                 self.discard(Garbage::Project(old));
@@ -381,6 +385,9 @@ impl Engine {
     }
 
     fn loop_range(&self) -> (f64, f64) {
+        if self.recording {
+            return (0., f64::INFINITY);
+        }
         let end = match self.mode {
             PlayMode::Pattern => self
                 .project
@@ -495,7 +502,7 @@ impl Engine {
         let (loop_start, loop_end) = self.loop_range();
         let mut t0 = self.pos;
         let mut remaining = n as f64 * tps;
-        let mut base = 0.0;
+        let mut base: f64 = 0.0;
         for _ in 0..8 {
             if remaining <= 1e-9 {
                 break;
@@ -507,6 +514,42 @@ impl Engine {
                 t0 = loop_start;
             }
             let t1 = (t0 + remaining).min(loop_end);
+            // Read takes by playhead position so seeking into a recording works too.
+            let master = &mut self.tracks[0];
+            let mut mix_take = |pattern: Id, start: f64, end: f64| {
+                let Some(take) = self.project.pattern(pattern).and_then(|p| p.take.as_ref()) else {
+                    return;
+                };
+                let sample = &take.0;
+                let ratio = sample.sample_rate as f64 / self.sr as f64;
+                let first = (base + (start - t0).max(0.) / tps).round() as usize;
+                let last = (base + (end.min(t1) - t0) / tps).round() as usize;
+                for i in first..last.min(n) {
+                    let pos = ((t0 - start) / tps + i as f64 - base).max(0.) * ratio;
+                    let j = pos as usize;
+                    if j >= sample.len() {
+                        break;
+                    }
+                    let k = (j + 1).min(sample.len() - 1);
+                    let frac = pos.fract() as f32;
+                    let read = |data: &[f32]| data[j] + (data[k] - data[j]) * frac;
+                    master.l[i] += read(&sample.left);
+                    master.r[i] += read(&sample.right);
+                }
+            };
+            match self.mode {
+                PlayMode::Pattern => mix_take(self.pattern, 0., loop_end),
+                PlayMode::Song => {
+                    for clip in &self.project.playlist.clips {
+                        if (clip.start as f64) < t1
+                            && clip.end() as f64 > t0
+                            && !self.project.playlist.tracks[clip.track].muted
+                        {
+                            mix_take(clip.pattern, clip.start as f64, clip.end() as f64);
+                        }
+                    }
+                }
+            }
             collect_range(
                 &mut self.events,
                 &self.project,
@@ -867,6 +910,41 @@ mod tests {
 
     fn engine_for(project: Project) -> Engine {
         Engine::new(48_000.0, project, Arc::new(Shared::new()), None, None)
+    }
+
+    #[test]
+    fn recorded_take_reloads_at_playhead_and_respects_track_mute() {
+        let path = std::env::temp_dir().join(format!("mozart-record-test-{}", std::process::id()));
+        let mut w = hound::WavWriter::create(
+            &path,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 24000,
+                bits_per_sample: 32,
+                sample_format: hound::SampleFormat::Float,
+            },
+        )
+        .unwrap();
+        for _ in 0..12000 {
+            w.write_sample(0.25f32).unwrap();
+        }
+        w.finalize().unwrap();
+        let mut p = Project::empty();
+        p.bpm = 120.;
+        p.add_recording(path.clone(), PPQ).unwrap();
+        let mut p: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert!(p.load_samples().is_empty());
+        std::fs::remove_file(path).unwrap();
+        for muted in [false, true] {
+            p.playlist.tracks[0].muted = muted;
+            let mut e = engine_for(p.clone());
+            e.apply(Command::SetMode(PlayMode::Song));
+            e.apply(Command::Play);
+            let out = render(&mut e, 1.1);
+            assert!(out[..48000].iter().all(|s| s.abs() < 0.0001));
+            assert_eq!(out[60000] > 0.01, !muted);
+            assert!(out[97000].abs() < 0.0001);
+        }
     }
 
     #[test]

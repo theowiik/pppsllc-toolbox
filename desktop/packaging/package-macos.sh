@@ -134,6 +134,9 @@ make_app() {
 </dict>
 </plist>
 EOF
+    if [[ "$exe" == pppsllc-mozart ]]; then
+        plutil -insert NSMicrophoneUsageDescription -string "Record audio onto a playlist track." "$app/Contents/Info.plist"
+    fi
     if uses_ffmpeg "$exe"; then
         bundle_libs "$app/Contents/MacOS/$exe" "$app/Contents/Frameworks"
     fi

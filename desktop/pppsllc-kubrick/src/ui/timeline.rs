@@ -147,7 +147,7 @@ struct Row {
 fn clip_color(clip: &Clip, kind: TrackKind) -> Color32 {
     match (&clip.source, kind) {
         (_, TrackKind::Audio) => theme::AUDIO,
-        (ClipSource::Media { .. }, _) => theme::VIDEO,
+        (ClipSource::Media { .. } | ClipSource::Timeline { .. }, _) => theme::VIDEO,
         (ClipSource::Text(_), _) => theme::TITLE,
         (ClipSource::Solid { .. }, _) => theme::SOLID,
     }
@@ -1182,6 +1182,7 @@ impl EditorApp {
             ui.set_min_width(180.0);
             match hit {
                 Hit::Clip { id, .. } => {
+                    self.nesting_menu(ui);
                     if super::menu_item(ui, "Split at Playhead", "Ctrl+B") {
                         self.split_at_playhead();
                     }

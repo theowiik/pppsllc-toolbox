@@ -1121,6 +1121,7 @@ impl EditorApp {
         let kind_label = match (&c.source, kind) {
             (_, TrackKind::Audio) => "Audio clip",
             (ClipSource::Media { .. }, _) => "Video clip",
+            (ClipSource::Timeline { .. }, _) => "Timeline",
             (ClipSource::Text(_), _) => "Text",
             (ClipSource::Solid { .. }, _) => "Solid color",
         };
@@ -1528,7 +1529,7 @@ impl EditorApp {
         }
         let offline: Vec<String> = self
             .project
-            .used_media()
+            .active_media()
             .into_iter()
             .filter(|r| self.is_offline(r))
             .map(String::from)

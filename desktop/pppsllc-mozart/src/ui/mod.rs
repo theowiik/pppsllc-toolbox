@@ -103,6 +103,7 @@ pub struct App {
     undo_locked: bool,
     pending_send: bool,
     audio: AudioHandle,
+    recording: Option<crate::audio::recording::Recording>,
     path: Option<PathBuf>,
     modified: bool,
     title: String,
@@ -183,6 +184,7 @@ impl App {
             undo_locked: false,
             pending_send: false,
             audio,
+            recording: None,
             path,
             modified: false,
             title: String::new(),
@@ -859,6 +861,32 @@ impl App {
     fn transport_bar(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
+            if ui
+                .button("Rec")
+                .on_hover_text("Record the default audio input onto an empty playlist track")
+                .clicked()
+                && self.recording.is_none()
+            {
+                let start = if self.mode == PlayMode::Song {
+                    self.position.round() as u32
+                } else {
+                    0
+                };
+                match crate::audio::recording::Recording::start(
+                    projects_dir().join("Recordings"),
+                    start,
+                ) {
+                    Err(e) => self.set_status(e),
+                    Ok(take) => {
+                        self.mode = PlayMode::Song;
+                        self.sync_transport();
+                        self.audio.send(Command::Recording(true));
+                        self.seek(start as f64);
+                        self.audio.send(Command::Play);
+                        self.recording = Some(take);
+                    }
+                }
+            }
             // PAT / SONG
             for (mode, label) in [(PlayMode::Pattern, "PAT"), (PlayMode::Song, "SONG")] {
                 let on = self.mode == mode;
@@ -1316,6 +1344,43 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.audio.collect_garbage();
         self.read_engine_state(&ctx);
+        if let Some(take) = &self.recording {
+            let close = ctx.input(|i| i.viewport().close_requested());
+            if close {
+                ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            }
+            let stop = Modal::new(egui::Id::unique("recording"))
+                .show(&ctx, |ui| {
+                    let elapsed = take.started.elapsed().as_secs();
+                    ui.heading(format!(
+                        "Recording audio  {:02}:{:02}",
+                        elapsed / 60,
+                        elapsed % 60
+                    ));
+                    ui.label(take.path.display().to_string());
+                    ui.button("Stop Recording (Space)").clicked()
+                })
+                .inner;
+            ctx.request_repaint();
+            if stop || close || take.failed() || ctx.input(|i| i.key_pressed(Key::Space)) {
+                let take = self.recording.take().unwrap();
+                self.audio.send(Command::Stop);
+                self.audio.send(Command::Recording(false));
+                let (path, start) = (take.path.clone(), take.start);
+                match take
+                    .finish()
+                    .and_then(|_| self.project.add_recording(path.clone(), start))
+                {
+                    Ok(id) => {
+                        self.pattern = id;
+                        self.set_status(format!("Recorded {}", path.display()));
+                    }
+                    Err(e) => self.set_status(format!("{}: {e}", path.display())),
+                }
+                self.sync_project(&ctx);
+            }
+            return;
+        }
         self.handle_close(&ctx);
         self.handle_dropped_files(&ctx);
         self.handle_keys(&ctx);

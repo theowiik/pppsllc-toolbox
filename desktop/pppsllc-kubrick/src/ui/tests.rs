@@ -104,6 +104,35 @@ fn clips(h: &Harness<'static, EditorApp>, kind: TrackKind, n: usize) -> Vec<Clip
 }
 
 #[test]
+fn open_nested_timeline_and_undo_child_edit() {
+    let mut h = editor("nested");
+    let s = h.state_mut();
+    s.append_media("Video/counter.mp4");
+    let ids = s
+        .project
+        .tracks
+        .iter()
+        .flat_map(|t| t.clips.iter().map(|c| c.id))
+        .collect();
+    let made = s.project.nest(&ids).unwrap();
+    assert_eq!(made.len(), 2);
+    let ClipSource::Timeline { id } = s.project.clip(made[0]).unwrap().source else {
+        panic!()
+    };
+    s.open_timeline(id);
+    h.run_steps(3);
+    h.state_mut().playhead = 30;
+    h.key_press_modifiers(Modifiers::CTRL, Key::B);
+    h.run_steps(3);
+    assert_eq!(clips(&h, TrackKind::Video, 0).len(), 2);
+    h.state_mut().open_timeline(0);
+    h.run_steps(3);
+    h.state_mut().undo();
+    assert_eq!(h.state().project.active, id);
+    assert_eq!(clips(&h, TrackKind::Video, 0).len(), 1);
+}
+
+#[test]
 fn edit_with_the_mouse() {
     let mut h = editor("mouse");
     // Opening a plain folder made it a project.

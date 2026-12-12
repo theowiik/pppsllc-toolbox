@@ -46,6 +46,20 @@ holiday/
 - **Export** with FFmpeg's libraries, built in (no separate ffmpeg program needed): H.264 or H.265 on the graphics card when there is one (NVIDIA NVENC, Apple VideoToolbox, AMD AMF, Intel Quick Sync), x264, x265, AV1 or ProRes, in three quality levels, at several sizes, for the whole timeline or the in/out range.
   Only the encoders that work on your computer are offered.
 
+## Nested timelines
+
+Select clips and choose **Timeline → Nest Selected Clips** to move them into a timeline inside the same project.
+The group keeps its timing and appears in the parent as a video clip, an audio clip or a linked pair, depending on what you selected.
+Kubrick leaves the selection alone if grouping it would overwrite other clips.
+
+Right-click the group and choose **Open Selected Timeline** to edit its contents.
+Use **Back to Main** or pick a timeline from the **Timeline** menu to switch views.
+Copies of a group share the same timeline.
+The parent clip keeps its original length, so drag its right edge out to show a longer edit.
+Export renders the timeline you have open.
+Saving always keeps all timelines in the same `.vproj` file.
+Projects with nested timelines require a version of Kubrick that supports them.
+
 ## Running
 
 The easiest way is a download from the releases page: see the [desktop README](../README.md#download).

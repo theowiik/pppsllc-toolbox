@@ -60,6 +60,10 @@ impl Note {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pattern {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recording: Option<PathBuf>,
+    #[serde(skip)]
+    pub take: Option<SampleRef>,
     pub id: Id,
     pub name: String,
     pub color: [u8; 3],
@@ -94,7 +98,7 @@ impl Pattern {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.notes.values().all(|n| n.is_empty())
+        self.recording.is_none() && self.notes.values().all(|n| n.is_empty())
     }
 }
 
@@ -989,6 +993,8 @@ impl Project {
         if self.patterns.is_empty() {
             let id = self.alloc_id();
             self.patterns.push(Pattern {
+                recording: None,
+                take: None,
                 id,
                 name: "Pattern 1".into(),
                 color: PALETTE[0],
@@ -1088,6 +1094,8 @@ impl Project {
         let id = self.alloc_id();
         let n = self.patterns.len() + 1;
         self.patterns.push(Pattern {
+            recording: None,
+            take: None,
             id,
             name: format!("Pattern {n}"),
             color: PALETTE[(n - 1) % PALETTE.len()],
@@ -1132,9 +1140,46 @@ impl Project {
         60.0 / (self.bpm as f64 * PPQ as f64)
     }
 
+    pub fn add_recording(&mut self, path: PathBuf, start: u32) -> Result<Id, String> {
+        let sample = SampleData::load_wav(&path)?;
+        let len = (sample.duration_secs() as f64 / self.seconds_per_tick()).ceil() as u32;
+        let track = (0..self.playlist.tracks.len())
+            .find(|&i| {
+                !self.playlist.tracks[i].muted && !self.playlist.clips.iter().any(|c| c.track == i)
+            })
+            .unwrap_or(self.playlist.tracks.len());
+        if track == self.playlist.tracks.len() {
+            self.playlist.tracks.push(PlaylistTrack {
+                name: format!("Track {}", track + 1),
+                muted: false,
+            });
+        }
+        let id = self.add_pattern();
+        let p = self.patterns.last_mut().unwrap();
+        p.name = format!("Take {id}");
+        p.fit(len);
+        p.recording = Some(path);
+        p.take = Some(SampleRef(sample));
+        self.playlist.clips.push(Clip {
+            pattern: id,
+            track,
+            start,
+            len,
+        });
+        Ok(id)
+    }
+
     /// Loads the audio files of sampler channels. Returns the errors.
     pub fn load_samples(&mut self) -> Vec<String> {
         let mut errors = Vec::new();
+        for p in &mut self.patterns {
+            if let Some(path) = &p.recording {
+                match SampleData::load_wav(path) {
+                    Ok(data) => p.take = Some(SampleRef(data)),
+                    Err(e) => errors.push(e),
+                }
+            }
+        }
         for c in &mut self.channels {
             if let Instrument::Sampler(s) = &mut c.instrument
                 && let Some(path) = &s.path

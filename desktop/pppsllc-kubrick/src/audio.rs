@@ -1,7 +1,7 @@
 //! Timeline audio: the mixer (shared by playback and export) and the output device.
 
 use crate::decode::AudioDecoder;
-use crate::model::{Id, Project, TrackKind};
+use crate::model::{ClipSource, Id, Project, Track, TrackKind};
 use anyhow::{Result, anyhow};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use parking_lot::Mutex;
@@ -60,6 +60,13 @@ impl Mixer {
     /// Mixes timeline samples `[pos, pos + out.len()/2)` into `out`.
     pub fn mix(&mut self, project: &Project, pos: i64, out: &mut [f32]) {
         self.tick += 1;
+        self.mix_tracks(project, &project.tracks, pos, out);
+        if self.tick.is_multiple_of(64) {
+            self.evict();
+        }
+    }
+
+    fn mix_tracks(&mut self, project: &Project, tracks: &[Track], pos: i64, out: &mut [f32]) {
         out.fill(0.0);
         let n = (out.len() / 2) as i64;
         let fps = project.fps();
@@ -67,19 +74,12 @@ impl Mixer {
         let fpsf = fps.as_f64();
         let to_sample = |frame: i64| (fps.secs(frame) * rate).round() as i64;
         let (b0, b1) = (pos, pos + n);
-        for ti in project.tracks_of(TrackKind::Audio) {
-            let track = &project.tracks[ti];
+        for track in tracks.iter().filter(|t| t.kind == TrackKind::Audio) {
             if !track.enabled {
                 continue;
             }
             for ci in 0..track.clips.len() {
                 let clip = &track.clips[ci];
-                let Some((rel, info)) = project.clip_media(clip) else {
-                    continue;
-                };
-                if !info.has_audio {
-                    continue;
-                }
                 let tr_in = clip
                     .transition_in
                     .filter(|_| track.prev_adjacent(ci).is_some());
@@ -97,10 +97,19 @@ impl Mixer {
                     (fps.secs(clip.offset) * rate).round() as i64 + (from - to_sample(clip.start));
                 let mut scratch = std::mem::take(&mut self.scratch);
                 scratch.resize(len * 2, 0.0);
-                let path = project.media_path(rel);
-                let ok = match self.decoder(clip.id, &path) {
-                    Some(dec) => dec.read(media_pos, &mut scratch).is_ok(),
-                    None => false,
+                let ok = if let ClipSource::Timeline { id } = clip.source {
+                    let Some(child) = project.timelines.get(&id) else {
+                        continue;
+                    };
+                    self.mix_tracks(project, &child.tracks, media_pos, &mut scratch);
+                    true
+                } else if let Some((rel, info)) = project.clip_media(clip) {
+                    info.has_audio
+                        && self
+                            .decoder(clip.id, &project.media_path(rel))
+                            .is_some_and(|dec| dec.read(media_pos, &mut scratch).is_ok())
+                } else {
+                    false
                 };
                 if ok {
                     let base = (from - b0) as usize;
@@ -127,9 +136,6 @@ impl Mixer {
         }
         for s in out.iter_mut() {
             *s = s.clamp(-1.0, 1.0);
-        }
-        if self.tick.is_multiple_of(64) {
-            self.evict();
         }
     }
 
@@ -277,6 +283,18 @@ mod tests {
 
     fn peak(buf: &[f32]) -> f32 {
         buf.iter().fold(0f32, |a, s| a.max(s.abs()))
+    }
+
+    #[test]
+    fn nested_audio_survives_reload_and_parent_gain() {
+        let (mut p, ids) = tone_project();
+        let made = p.nest(&ids.into_iter().collect()).unwrap();
+        p.clip_mut(made[0]).unwrap().props.volume = Anim::constant(0.5);
+        let p = Project::from_json(&p.to_json(), &p.root).unwrap();
+        assert!(crate::export::has_audio(&p));
+        let mut buf = vec![0.; 9600];
+        Mixer::new(48000).mix(&p, 24000, &mut buf);
+        assert!((peak(&buf) - 0.0625).abs() < 0.01);
     }
 
     #[test]

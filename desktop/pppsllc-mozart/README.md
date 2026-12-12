@@ -22,6 +22,19 @@ It opens with a demo song: press Space to play it.
 - Undo and redo, save and open projects (JSON), export the song to WAV.
 - Play the selected channel from the computer keyboard (Z S X D C ... and Q 2 W 3 E ...).
 
+## Recording audio
+
+Choose your microphone or instrument interface as the system's default input.
+In Song mode, move the playhead to where you want the take to start.
+Click **Rec** to record while the song plays.
+Starting from Pattern mode switches to Song mode and records from the beginning.
+Press **Space** or click **Stop Recording** to put the take on the first empty, unmuted playlist track.
+If all tracks are in use, Mozart adds a track.
+
+Each take plays through the master as a pattern backed by a WAV file.
+Mozart records mono or the first two input channels.
+Keep the WAV files in `pppsllc-mozart/Recordings` in your music folder because the project stores their paths.
+
 ## Running
 
 The easiest way is a download from the releases page: see the [desktop README](../README.md#download).

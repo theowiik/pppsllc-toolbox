@@ -336,7 +336,9 @@ impl EditorApp {
         if self.edited {
             self.edited = false;
             if let Some(cp) = self.checkpoint.take() {
-                let same = cp.tracks == self.project.tracks
+                let same = cp.timelines == self.project.timelines
+                    && cp.active == self.project.active
+                    && cp.tracks == self.project.tracks
                     && cp.settings == self.project.settings
                     && cp.mark_in == self.project.mark_in
                     && cp.mark_out == self.project.mark_out;
@@ -453,6 +455,36 @@ impl EditorApp {
         self.engine.stop();
         self.playing = false;
         self.last_seek = -1;
+    }
+
+    fn nesting_menu(&mut self, ui: &mut egui::Ui) {
+        if menu_item(ui, "Nest Selected Clips", "") {
+            match self.project.nest(&self.selection.clips) {
+                Ok(ids) => {
+                    self.select_only(ids);
+                    self.mark_edit();
+                }
+                Err(e) => self.set_status(e),
+            }
+        }
+        if let Some(id) = self.single_selected()
+            && let Some(ClipSource::Timeline { id }) = self.project.clip(id).map(|c| &c.source)
+            && menu_item(ui, "Open Selected Timeline", "")
+        {
+            self.open_timeline(*id);
+        }
+    }
+
+    fn open_timeline(&mut self, id: Id) {
+        self.stop_playback();
+        self.project.switch_timeline(id);
+        self.selection = Selection::default();
+        self.tl = Default::default();
+        self.tl.fit_pending = true;
+        self.playhead = 0;
+        self.last_seek = -1;
+        self.engine_dirty = true;
+        self.checkpoint = None;
     }
 
     fn set_playhead(&mut self, f: i64) {
@@ -667,7 +699,11 @@ impl EditorApp {
         let Some(info) = self.project.media_info(rel).cloned() else {
             return;
         };
-        if self.project.is_empty() && info.has_video && info.kind == MediaKind::Video {
+        if self.project.timelines.is_empty()
+            && self.project.is_empty()
+            && info.has_video
+            && info.kind == MediaKind::Video
+        {
             let fps = Fps::from_f64(info.fps);
             let (w, h) = (info.width.max(2) & !1, info.height.max(2) & !1);
             if fps != self.project.settings.fps
@@ -724,6 +760,7 @@ impl EditorApp {
             .map(|(_, c)| c.start)
             .min()
             .unwrap_or(0);
+        let before = self.project.edit_state();
         let mut links: HashMap<Id, Id> = HashMap::new();
         let mut new_ids = Vec::new();
         let mut end = self.playhead;
@@ -745,6 +782,11 @@ impl EditorApp {
             end = end.max(c.end());
             new_ids.push(c.id);
             self.project.insert_clip(track, c);
+        }
+        if !self.project.valid_timelines() {
+            self.project.restore(before);
+            self.set_status("Cannot paste a missing or circular timeline");
+            return;
         }
         self.project.validate();
         self.select_only(new_ids);
@@ -921,6 +963,7 @@ impl EditorApp {
         self.unsaved = false;
         self.external = None;
         self.conflicts.clear();
+        self.clipboard.clear();
         self.pool.clear();
         self.scanned = false;
         self.thumbs.clear();
@@ -1143,6 +1186,8 @@ impl EditorApp {
         }
         self.project.name = theirs.name;
         self.project.restore(EditState {
+            active: theirs.active,
+            timelines: theirs.timelines,
             settings: theirs.settings,
             tracks: theirs.tracks,
             mark_in: theirs.mark_in,
@@ -1572,6 +1617,14 @@ impl EditorApp {
                     }
                 });
                 ui.menu_button("Timeline", |ui| {
+                    self.nesting_menu(ui);
+                    for id in self.project.timelines.keys().copied().collect::<Vec<_>>() {
+                        let name = if id == 0 { "Main Timeline".into() } else { format!("Timeline {id}") };
+                        if menu_item(ui, &name, "") {
+                            self.open_timeline(id);
+                        }
+                    }
+                    ui.separator();
                     if menu_item(ui, "Split Clip at Playhead", "Ctrl+B") {
                         self.split_at_playhead();
                     }
@@ -1621,6 +1674,12 @@ impl EditorApp {
                         self.tl.fit_pending = true;
                     }
                 });
+                if self.project.active != 0 {
+                    ui.label(format!("Timeline {}", self.project.active));
+                    if ui.button("Back to Main").clicked() {
+                        self.open_timeline(0);
+                    }
+                }
                 ui.menu_button("Project", |ui| {
                     if menu_item(ui, "Project Settings…", "") {
                         self.show_settings = true;
