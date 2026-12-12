@@ -40,7 +40,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-2025, macos-15]
+        # Pushes and pull requests test on Linux only; Windows and macOS join for manual runs.
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-22.04", "windows-2025", "macos-15"]' || '["ubuntu-22.04"]') }}
     defaults:
       run:
         shell: bash

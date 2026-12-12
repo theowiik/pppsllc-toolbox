@@ -79,12 +79,15 @@ jobs:
   # gates releases; Windows and macOS report without blocking, since nobody tries them locally.
   test:
     name: test (${{ matrix.os }})
+    needs: meta
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.os != 'ubuntu-24.04' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        # Pushes and pull requests test on Linux only; Windows and macOS join for a release or a
+        # manual run, so pushing often stays quick.
+        os: ${{ fromJSON((needs.meta.outputs.release == 'true' || github.event_name == 'workflow_dispatch') && '["ubuntu-24.04", "windows-2025", "macos-15"]' || '["ubuntu-24.04"]') }}
     defaults:
       run:
         # A job's defaults replace the workflow's, so the shell is repeated here.

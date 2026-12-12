@@ -43,5 +43,5 @@ nix develop -c cargo clippy --all-targets --locked -- -D warnings
 nix develop -c cargo test --locked
 ```
 
-`.github/workflows/pppsllc-toolbox.yml` runs the same on Linux, plus the tests on Windows and macOS.
+`.github/workflows/pppsllc-toolbox.yml` runs the same on Linux for every push; manual runs add the tests on Windows and macOS.
 Don't start the window on the real display from an automated session; use `xvfb-run` with `LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_COMPOSITING_MODE=1` (see `../pppsllc-mozart/AGENTS.md` for the Mesa setup).
