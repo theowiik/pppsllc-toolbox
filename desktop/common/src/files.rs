@@ -286,6 +286,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    // user-dirs.dirs only exists on Linux and the BSDs, and its Unix paths aren't absolute on Windows.
+    #[cfg(not(windows))]
     #[test]
     fn user_dirs_file() {
         let home = Path::new("/home/u");
