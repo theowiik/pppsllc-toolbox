@@ -30,7 +30,7 @@ to fix.
 Dev tip (from the repo root): `docker compose watch pppsllc-sfx` syncs `src/`
 into the running container and restarts it on every save.
 
-## Develop
+## Development
 
 ```sh
 uv run pytest

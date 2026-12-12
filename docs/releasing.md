@@ -10,6 +10,7 @@ Every tool ships on its own, with its own workflow in `.github/workflows/`:
 | PPPSLLC CLI, PPPSLLC Mosh, PPPSLLC SFX | `docker-tools.yml` | Multi-arch images on `ghcr.io/theowiik/pppsllc-toolbox/<slug>` (`:latest`, `:sha-<sha>`) | Every push to `main` that passes the tests |
 
 Every workflow also runs its tests on pull requests and pushes that touch its folder.
+How the desktop downloads are built and kept portable is in [`../desktop/AGENTS.md`](../desktop/AGENTS.md#releases-and-portable-builds).
 
 ## PPPSLLC Toolbox
 
@@ -19,7 +20,9 @@ No version bump: each release is `0.1.<run number>`, tagged `pppsllc-toolbox-<da
 Installed copies update themselves from `releases/latest/download/latest.json`, so the toolbox's release must stay the repository's latest.
 That's why the app releases are published with `make_latest: false`; keep it that way for anything else that releases here.
 
-One-time setup: the repository secret `PPPSLLC_TOOLBOX_SIGNING_PRIVATE_KEY` (details in [`../desktop/pppsllc-toolbox/README.md`](../desktop/pppsllc-toolbox/README.md#releasing)).
+One-time setup: the updater's signing key.
+Its public half is in `tauri.conf.json`; the private half must be the repository secret `PPPSLLC_TOOLBOX_SIGNING_PRIVATE_KEY`, or the release builds stop.
+A new pair comes from `cargo tauri signer generate -w ~/.tauri/pppsllc-toolbox.key`; installed copies only accept updates signed with the key whose public half they shipped with, so keep the private key backed up.
 
 ## PPPSLLC Mozart and PPPSLLC Kubrick
 

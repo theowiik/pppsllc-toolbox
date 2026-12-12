@@ -10,34 +10,18 @@ A minimal FL Studio style DAW written in Rust: a channel rack with a step sequen
 It is a desktop app: the GUI is eframe/egui, and audio goes out through cpal and ALSA (PipeWire works through its ALSA plugin).
 `README.md` is the user-facing description.
 
-## Nix, not Docker
+## Commands
 
-Unlike the rest of the toolbox, this project is built and run with a Nix flake, on purpose: a GUI with real-time audio needs the host's display and sound card, which a container is bad at.
-Don't add a Dockerfile or a `docker-compose.yml` service for it.
-Get tools from the flake's dev shell or `nix shell nixpkgs#<pkg>`, not from rustup or global installs.
-CI runs the checks below in `.github/workflows/pppsllc-mozart.yml` (see `../AGENTS.md`), but run them yourself before pushing.
+The build, the Nix setup and the checks are in `../AGENTS.md`. For this app:
 
 ```sh
-# in desktop/
-nix develop                                # cargo, clippy, rustfmt, rust-analyzer, ALSA, FFmpeg and GL libraries
-cargo run --release -p pppsllc-mozart                 # opens the demo song; add `-- song.json` to open a project
-cargo test -p pppsllc-mozart                          # offline audio tests, no sound card needed
-cargo clippy --workspace --all-targets     # keep it free of warnings
-cargo fmt --all                            # default rustfmt settings
-
-nix run .#pppsllc-mozart                              # build and start it (from the repository root: nix run ./desktop#pppsllc-mozart)
-nix build                                  # sandboxed release build of both apps, also runs the tests
+# in desktop/, inside nix develop
+cargo run --release -p pppsllc-mozart      # opens the demo song; add `-- song.json` to open a project
+cargo test -p pppsllc-mozart               # offline audio tests, no sound card needed
+nix run .#pppsllc-mozart                   # build and start it
 ```
 
-- The flake (`../flake.nix`, shared with PPPSLLC Kubrick) sits inside the toolbox's git repository, so `nix build` and `nix run` only see files that git tracks.
-  `git add` a new file first, or the build fails because the file is missing.
-- `flake.lock` pins nixpkgs (nixos-26.11).
-  The Nix build takes crate versions and hashes from `Cargo.lock`, so keep it tracked and in sync with `Cargo.toml` (cargo does that).
-- winit and glow load libGL, libxkbcommon, Wayland and the X11 libraries with `dlopen`, so `flake.nix` lists them in `runtimeLibs`.
-  The dev shell puts them on `LD_LIBRARY_PATH` and the package wraps the binary with them.
-  If the window doesn't open, look there first.
-- Even debug builds are optimized (see `Cargo.toml`), because the audio code is too slow without it.
-- Release downloads exist for Windows, macOS and Linux (see `../AGENTS.md`), but only Linux is tried by hand; the workflow runs the tests on the other two.
+- Only Linux is tried by hand; the workflow runs the tests on Windows and macOS.
 - The dependencies are cpal, eframe, hound, serde and serde_json, plus the shared `pppsllc-common` (`../common`), which only uses egui, serde and serde_json.
   Ask the owner before adding another.
 

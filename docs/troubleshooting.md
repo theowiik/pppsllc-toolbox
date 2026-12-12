@@ -1,7 +1,7 @@
 # Troubleshooting
 
 The Docker tools: PPPSLLC CLI, PPPSLLC Mosh and PPPSLLC SFX.
-The desktop apps have their own notes in [`../desktop/README.md`](../desktop/README.md).
+For the desktop apps (unsigned-app warnings, first start), see [`../desktop/README.md`](../desktop/README.md#download).
 
 - **`ffmpeg not found on PATH`** — you're running locally without ffmpeg.
   Install it (`winget install Gyan.FFmpeg` / `brew install ffmpeg` /

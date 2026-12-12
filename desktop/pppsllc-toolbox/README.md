@@ -52,10 +52,4 @@ docker run --rm -v ./:/toolbox -v ./dist:/out -v pppsllc-toolbox-windows-target:
 
 ## Releasing
 
-Run the PPPSLLC Toolbox workflow by hand (Actions ▸ PPPSLLC Toolbox ▸ Run workflow) with "release" ticked.
-It tests, builds all five downloads with signed updates, and publishes them as the repository's latest release, where every installed toolbox finds its update.
-No version bump is needed: each release is `0.1.<run number>`, tagged `pppsllc-toolbox-<date>-<run number>`.
-
-One-time setup: the updater's signing key.
-Its public half is in `tauri.conf.json`; the private half must be the repository secret `PPPSLLC_TOOLBOX_SIGNING_PRIVATE_KEY`, or the release builds stop.
-A new pair comes from `cargo tauri signer generate -w ~/.tauri/pppsllc-toolbox.key`; installed copies only accept updates signed with the key whose public half they shipped with, so keep the private key backed up.
+See [`../../docs/releasing.md`](../../docs/releasing.md#pppsllc-toolbox).

@@ -1,3 +1,94 @@
+<!-- BEGIN ground-rules (last updated: 2026-11-29) -->
+
+# Agentic Coding Context
+
+## Table of Contents
+
+- [About this section](#about-this-section)
+- [Installing or updating](#installing-or-updating)
+- [Before coding](#before-coding)
+- [Writing code](#writing-code)
+- [Finishing up](#finishing-up)
+- [Replies](#replies)
+- [Markdown](#markdown)
+
+## About this section
+
+These are ground rules for how to work, shared across repos.
+The latest version lives at https://github.com/theowiik/agents.md.
+Everything between the `BEGIN ground-rules` and `END ground-rules` markers belongs to it.
+Repo-specific rules elsewhere in this file take priority over these.
+
+## Installing or updating
+
+Only do this when asked to.
+
+If you have a shell, run this from the repo root instead of doing steps 1 to 3 by hand.
+It copies the text without it passing through you, so it stays byte identical.
+
+```sh
+url=https://raw.githubusercontent.com/theowiik/agents.md/main/AGENTS.md
+block=$(mktemp)
+curl -fsSL "$url" | sed -n '/^<!-- BEGIN ground-rules/,/^<!-- END ground-rules -->$/p' > "$block"
+if [ ! -s "$block" ]; then
+  echo "Could not fetch the ground rules."
+elif grep -q '^<!-- BEGIN ground-rules' AGENTS.md 2>/dev/null; then
+  awk -v block="$block" '
+    /^<!-- BEGIN ground-rules/ { while ((getline line < block) > 0) print line; skip = 1; next }
+    /^<!-- END ground-rules -->$/ { skip = 0; next }
+    !skip
+  ' AGENTS.md > AGENTS.md.tmp && mv AGENTS.md.tmp AGENTS.md
+elif [ -f AGENTS.md ]; then
+  { cat "$block"; echo; cat AGENTS.md; } > AGENTS.md.tmp && mv AGENTS.md.tmp AGENTS.md
+else
+  cp "$block" AGENTS.md
+fi
+rm -f "$block"
+```
+
+1. Fetch https://raw.githubusercontent.com/theowiik/agents.md/main/AGENTS.md.
+2. Take everything from the `BEGIN ground-rules` line to the `END ground-rules` line, including both lines.
+   Copy it exactly, byte for byte.
+   Don't reformat, translate, or change anything in it.
+3. In the current repo's root:
+   - If there is no `AGENTS.md`, create it with that text.
+   - If `AGENTS.md` already has the markers, replace the text between them, including the marker lines.
+   - If `AGENTS.md` exists without the markers, add the text at the top and keep everything else unchanged.
+4. Review the rest of `AGENTS.md` for rules that say the same thing as a ground rule.
+   Remove those duplicates from outside the markers, so they only live in the ground rules.
+   If a rule conflicts with a ground rule, ask the user which one to keep.
+5. Don't change anything else outside the markers, except in step 6.
+6. If this is the first install (the markers were not there before), ask the user if they want existing docs converted to follow these rules.
+   This includes the rest of `AGENTS.md` and other Markdown files in the repo, but never the text inside the markers.
+   Only convert if they say yes, and only change formatting and language, not meaning.
+
+## Before coding
+
+- If something is unclear, ask instead of guessing.
+
+## Writing code
+
+- Only modify what was requested, don't "fix" or "improve" other stuff.
+- Write the simplest code that solves the problem, with no extra features or abstractions "for later".
+- Match the existing code style and conventions.
+- Don't add dependencies without asking.
+- Write code and documentation in English, unless told otherwise.
+
+## Finishing up
+
+- Check that your work actually works (run tests, build, or linter) before saying it's done.
+- Don't commit, push, or delete things unless asked.
+
+## Replies
+
+- Keep replies simple and short.
+
+## Markdown
+
+- Use semantic line breaks in Markdown files: one sentence or thought per line.
+
+<!-- END ground-rules -->
+
 # AGENTS.md
 
 Guidance for agents (Claude Code and others) working in this repository.
@@ -7,11 +98,9 @@ Guidance for agents (Claude Code and others) working in this repository.
 
 - Implement only the features the user explicitly requests in the tools they specify.
   Limit supporting changes, tests and documentation to what the request needs.
-- [TODO.md](TODO.md) lists optional ideas.
+- [desktop/FEATURES.md](desktop/FEATURES.md) lists optional ideas.
   A checklist entry, its position in the list or a similar feature in another app never grants permission to implement it.
-- Leave unrelated fixes, refactors and extra features alone.
-  If you spot something worth doing, mention it separately and wait for the user to request it.
-- If the requested feature is ambiguous or cannot be implemented as requested, ask before choosing a substitute or expanding the scope.
+- If you spot something worth doing, mention it separately and wait for the user to request it.
 
 ## Names
 
@@ -33,17 +122,12 @@ A monorepo of **independent** projects, grouped by kind. Deliberately *not* a uv
 | --- | --- | --- | --- |
 | `desktop/` | A Cargo workspace of the desktop apps `pppsllc-mozart` and `pppsllc-kubrick` and their shared `common` (`pppsllc-common`); each app has its own version and releases | Nix | Own `AGENTS.md`; each app has one too |
 | `desktop/pppsllc-toolbox/` | PPPSLLC Toolbox, a Tauri app that installs, updates and opens PPPSLLC Mozart and PPPSLLC Kubrick from this repo's releases, and updates itself | Nix | Own Cargo project (excluded from the workspace), own `AGENTS.md` |
-| `cli/pppsllc-cli/` | PPPSLLC CLI, Python (Typer) | uv, Docker | |
-| `cli/pppsllc-mosh/` | PPPSLLC Mosh, Ruby | Bundler, Docker | |
+| `cli/pppsllc-cli/` | PPPSLLC CLI, Python (Typer) | uv, Docker | Own `AGENTS.md` |
+| `cli/pppsllc-mosh/` | PPPSLLC Mosh, Ruby | Bundler, Docker | Own `AGENTS.md` |
 | `web/pppsllc-sfx/` | PPPSLLC SFX, Python (FastAPI + Jinja2) | uv, Docker | |
 | `bin/` | One wrapper pair per command-line tool: `pppsllc-cli`/`pppsllc-cli.cmd`, `pppsllc-mosh`/`pppsllc-mosh.cmd` | | |
 | `docs/` | Naming, cookbook, troubleshooting, releasing, adding a tool | | |
 
-- **PPPSLLC CLI**: `yt mp3`/`yt mp4` download via yt-dlp; `convert`, `compress`, `img`, `img-convert`, `trim`, `gif` and `lofi` transcode and mangle via ffmpeg (plus `heif.py` for heic).
-  Entry point `src/pppsllc_cli/cli.py`; each subcommand's logic lives in its own module (`yt.py`, `convert.py`, `compress.py`, `img.py`, `img_convert.py`, `trim.py`, `gif.py`, `lofi.py`), sharing `ffmpeg.py` (`run_ffmpeg`, `format_args`, `probe_duration`, `probe_image`) and `paths.py` (output resolution and the overwrite guard).
-  `ToolboxError` (`errors.py`) is the user-facing error type that `cli.py` turns into a clean exit.
-- **PPPSLLC Mosh**: blanks I-frames so scenes smear into each other. Entry point `bin/pppsllc-mosh` → `lib/pppsllc_mosh/cli.rb` (OptionParser, module `PppsllcMosh`); `converter.rb` turns any input into a mosh-ready AVI/Xvid via ffmpeg, `mosher.rb` does the frame surgery via the AviGlitch gem, and `ffmpeg.rb`/`paths.rb`/`errors.rb` (`PppsllcMosh::Error`) mirror PPPSLLC CLI's helpers.
-  "Datamosh" stays as the word for the effect.
 - **PPPSLLC SFX**: `src/pppsllc_sfx/app.py`; a search query fans out to the sites listed in `sites.py`. `PPPSLLC_SFX_HOST`/`PPPSLLC_SFX_PORT` set the bind address.
 - **The wrappers** in `bin/` run `docker compose -f <repo>/docker-compose.yml run --rm <slug>`; keep each pair in sync with each other and with the other pair.
   Both auto-mount: any argument that is a **full** path to an existing file or folder sets `TOOLBOX_DATA` to that folder (which `docker-compose.yml` interpolates as the `/data` mount, `${TOOLBOX_DATA:-./data}`) and is rewritten to `.` or its basename, so `./bin/pppsllc-cli img-convert D:\Video\game --to png` works as typed.
@@ -110,12 +194,4 @@ Non-Python is fine when a dependency demands it (PPPSLLC Mosh is Ruby for the Av
 
 - Python 3.13, `uv_build` backend, ruff with `E,F,I,UP,B,SIM` at line length 100, pytest; replicate this config in any new project's `pyproject.toml`.
 - Docs: one heading per tool with its display name; plain words a beginner understands.
-- The PPPSLLC CLI Docker image bakes in ffmpeg, `libheif-examples` **and deno**: yt-dlp needs a JS runtime for full YouTube extraction. Deno is not required for local runs (yt-dlp falls back), but keep it in the image.
-- `yt_dlp` is imported lazily inside `yt.download()` because the import is slow; keep it that way. Same idea in PPPSLLC Mosh: `aviglitch` is required lazily inside `CLI#mosh`.
-- `img`'s size estimates come from a bits-per-pixel value per preset (`img.py`), calibrated against what ffmpeg's mjpeg encoder actually writes for detailed photographic content. Re-measure if the presets' quality values change. Its jpeg output pins `-pix_fmt yuvj420p`: from RGB input mjpeg otherwise picks 4:4:4, which is bigger and less widely supported.
-- `lofi`'s `--pitch` shifts with `asetrate`+`aresample`+`atempo` rather than `rubberband`, which is a build-time ffmpeg option and missing from most packages. It runs at a fixed 44.1 kHz working rate so the ratio is known without probing the input, and runs *before* the degradation filters so the crush artifacts land at the final pitch. One octave either way is the cap because that keeps the tempo correction inside a single `atempo`'s 0.5-2.0 range.
-- heic is **libheif's** job, not ffmpeg's: ffmpeg cannot write heic at all, and reads tiled ones one 512x512 tile at a time, so `heif.py` wraps `heif-dec`/`heif-convert`/`heif-enc` the way `ffmpeg.py` wraps ffmpeg. libheif only speaks jpg and png, so `img_convert.py` bridges other formats through a temporary png. Keep heic out of `img.py`, whose size estimates and presets are mjpeg-specific.
-- The PPPSLLC CLI image is on **trixie, not bookworm**, for libheif 1.19: bookworm's 1.15 fails on iPhone heic files with "Metadata not correctly assigned to image". libheif's codecs are separate packages there (and on CI's Ubuntu): `libheif-plugin-libde265` to read, `libheif-plugin-x265` to write; without them libheif says "No HEVC encoder available". The heic tests check `heif-enc --list-encoders` rather than just `which`, so a machine missing the plugins skips them instead of failing.
-- **File extensions lie**: iPhone shares hand out `.HEIC` files holding a plain jpeg, so `img_convert.py` picks the decoder from `sniff_format()`'s magic bytes, not the suffix. When the bytes already match the target format it renames instead of re-encoding, which is both lossless and faster.
-- `img-convert` is the only command that **deletes** user files (it replaces originals), so it keeps two guards: `cli.py` prints the full plan and confirms before anything runs (`--force` skips only the prompt), and `img_convert.py` encodes to a temp file in the same directory and `os.replace`s it into place, so a failed encode never leaves a stub where the original was. Outputs that would land on an existing file are skipped, never overwritten.
-- PPPSLLC Mosh's conversion must encode with **libxvid**, not ffmpeg's native `mpeg4` encoder: with B-frames off the native encoder never emits scene-cut I-frames (only fixed-GOP ones), and scene-cut I-frames are exactly what the mosh blanks; with the native encoder cuts just repaint cleanly and nothing smears. Xvid runs its own scene detection. Ruby style there: 3.4, minitest + rake, frozen string literals, no linter.
+- Tool-specific conventions live in each project's own `AGENTS.md`.

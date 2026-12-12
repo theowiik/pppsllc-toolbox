@@ -77,17 +77,7 @@ Settings that belong to one computer live in the OS config folder under the app'
 
 ## Releases
 
-Each app has a workflow, `../.github/workflows/pppsllc-mozart.yml` and `pppsllc-kubrick.yml`, with the shared steps in `desktop-app.yml`.
-A push to `main` that touches the app only runs its tests on Linux, so pushing often is cheap. Windows and macOS tests and the downloads run only for a release, or when you run the workflow by hand. Without "release" ticked, the downloads stay on the run, under Artifacts.
-To publish a release, bump `version` in the app's `Cargo.toml`, then either push a matching tag:
-
-```sh
-git tag pppsllc-kubrick-v0.3.1
-git push origin pppsllc-kubrick-v0.3.1
-```
-
-or open Actions ▸ PPPSLLC Kubrick ▸ Run workflow and tick "release", which tags the current commit for you.
-The release gets the app's downloads plus `SHA256SUMS.txt`.
+How to publish a release is in [`../docs/releasing.md`](../docs/releasing.md).
 
 What goes into each download, and how, is in `packaging/` (each script packages one app, named by its first argument):
 
@@ -99,6 +89,5 @@ What goes into each download, and how, is in `packaging/` (each script packages 
 
 The `.zip` files are what PPPSLLC Toolbox installs, so keep their names.
 Every file follows the repository's naming rule, `<slug>-<os>-<arch>.<ext>` ([`../docs/naming.md`](../docs/naming.md)).
-App releases are published with `make_latest: false`, because the latest release is PPPSLLC Toolbox's.
 
 PPPSLLC Kubrick's README says how to build it yourself on macOS and Windows.

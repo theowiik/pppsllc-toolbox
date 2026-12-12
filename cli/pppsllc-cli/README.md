@@ -5,7 +5,7 @@ damage media from a terminal. Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp
 ffmpeg and libheif. It is deliberately a collection of focused commands, not a
 wizard that hides what it is doing.
 
-## At A Glance
+## At a glance
 
 | Job | Command | Output |
 | --- | --- | --- |
@@ -124,7 +124,7 @@ paths work as typed (`--data <dir>` says it explicitly):
 .\bin\pppsllc-cli img-convert D:\Video\game --to png
 ```
 
-## Develop
+## Development
 
 ```sh
 uv run pytest
