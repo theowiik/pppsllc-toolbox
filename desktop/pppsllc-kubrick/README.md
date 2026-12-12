@@ -48,6 +48,11 @@ holiday/
 
 ## Nested timelines
 
+Open **Timelines** next to **Media Pool** to see every timeline in the project, its duration and which one you're editing.
+Click a name to open that timeline.
+Click **Rename**, type a name and press Enter or click **Save**.
+Renaming a timeline updates every clip that uses it.
+
 Select clips and choose **Timeline → Nest Selected Clips** to move them into a timeline inside the same project.
 The group keeps its timing and appears in the parent as a video clip, an audio clip or a linked pair, depending on what you selected.
 Kubrick leaves the selection alone if grouping it would overwrite other clips.

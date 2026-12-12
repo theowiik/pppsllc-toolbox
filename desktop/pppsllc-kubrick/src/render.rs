@@ -872,12 +872,16 @@ mod tests {
             panic!()
         };
         p.switch_timeline(id);
+        p.timeline_names.insert(id, "Intro".into());
+        p.timeline_names.insert(0, "Final cut".into());
         assert_eq!(p.clip(last).unwrap().start, 10);
         let green = [0, 255, 0, 255];
         p.clip_mut(last).unwrap().source = ClipSource::Solid { color: green };
         let json = p.to_json();
         let mut saved = Project::from_json(&json, std::path::Path::new(".")).unwrap();
         assert_eq!(saved.active, 0);
+        assert_eq!(saved.timeline_name(0), "Final cut");
+        assert_eq!(saved.clip_name(saved.clip(made[0]).unwrap()), "Intro");
         let mut comp = Compositor::new();
         for (frame, color) in [(9, [0, 0, 0, 255]), (12, red), (22, green)] {
             assert_eq!(

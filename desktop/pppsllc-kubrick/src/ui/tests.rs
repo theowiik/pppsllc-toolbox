@@ -104,6 +104,22 @@ fn clips(h: &Harness<'static, EditorApp>, kind: TrackKind, n: usize) -> Vec<Clip
 }
 
 #[test]
+fn rename_in_timeline_browser() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = editor("timeline-rename");
+    h.get_by_label("Timelines").click();
+    h.run_steps(4);
+    h.get_by_label("Rename").click();
+    h.run_steps(4);
+    h.state_mut().rename_timeline.as_mut().unwrap().1 = "Final cut".into();
+    h.get_by_label("Save").click();
+    h.run_steps(4);
+    assert_eq!(h.state().project.timeline_name(0), "Final cut");
+    h.state_mut().undo();
+    assert_eq!(h.state().project.timeline_name(0), "Main Timeline");
+}
+
+#[test]
 fn open_nested_timeline_and_undo_child_edit() {
     let mut h = editor("nested");
     let s = h.state_mut();

@@ -47,6 +47,7 @@ pub struct Selection {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LeftTab {
+    Timelines,
     Media,
     Effects,
 }
@@ -154,6 +155,7 @@ pub struct EditorApp {
     engine_dirty: bool,
     clipboard: Vec<(usize, Clip)>,
     left_tab: LeftTab,
+    rename_timeline: Option<(Id, String)>,
     pool_selected: Option<String>,
     tile_rects: HashMap<String, egui::Rect>,
     effect_rects: HashMap<String, egui::Rect>,
@@ -253,6 +255,7 @@ impl EditorApp {
             engine_dirty: true,
             clipboard: Vec::new(),
             left_tab: LeftTab::Media,
+            rename_timeline: None,
             pool_selected: None,
             tile_rects: HashMap::new(),
             effect_rects: HashMap::new(),
@@ -336,7 +339,8 @@ impl EditorApp {
         if self.edited {
             self.edited = false;
             if let Some(cp) = self.checkpoint.take() {
-                let same = cp.timelines == self.project.timelines
+                let same = cp.timeline_names == self.project.timeline_names
+                    && cp.timelines == self.project.timelines
                     && cp.active == self.project.active
                     && cp.tracks == self.project.tracks
                     && cp.settings == self.project.settings
@@ -382,6 +386,7 @@ impl EditorApp {
     }
 
     fn after_restore(&mut self) {
+        self.rename_timeline = None;
         self.checkpoint = None;
         self.engine_dirty = true;
         self.unsaved = true;
@@ -476,6 +481,7 @@ impl EditorApp {
     }
 
     fn open_timeline(&mut self, id: Id) {
+        self.rename_timeline = None;
         self.stop_playback();
         self.project.switch_timeline(id);
         self.selection = Selection::default();
@@ -928,6 +934,7 @@ impl EditorApp {
     }
 
     fn open_project(&mut self, path: &Path) {
+        self.rename_timeline = None;
         match Project::load(path) {
             Ok(p) => {
                 self.close_project();
@@ -954,6 +961,7 @@ impl EditorApp {
 
     /// Back to the project browser (call `request(Pending::Close)` to save first).
     fn close_project(&mut self) {
+        self.rename_timeline = None;
         self.stop_playback();
         self.watcher.stop();
         self.project = Project::new();
@@ -1188,6 +1196,7 @@ impl EditorApp {
         self.project.restore(EditState {
             active: theirs.active,
             timelines: theirs.timelines,
+            timeline_names: theirs.timeline_names,
             settings: theirs.settings,
             tracks: theirs.tracks,
             mark_in: theirs.mark_in,
@@ -1619,7 +1628,7 @@ impl EditorApp {
                 ui.menu_button("Timeline", |ui| {
                     self.nesting_menu(ui);
                     for id in self.project.timelines.keys().copied().collect::<Vec<_>>() {
-                        let name = if id == 0 { "Main Timeline".into() } else { format!("Timeline {id}") };
+                        let name = self.project.timeline_name(id);
                         if menu_item(ui, &name, "") {
                             self.open_timeline(id);
                         }
@@ -1675,7 +1684,7 @@ impl EditorApp {
                     }
                 });
                 if self.project.active != 0 {
-                    ui.label(format!("Timeline {}", self.project.active));
+                    ui.label(truncate(&self.project.timeline_name(self.project.active),24));
                     if ui.button("Back to Main").clicked() {
                         self.open_timeline(0);
                     }

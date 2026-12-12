@@ -171,6 +171,7 @@ A unit test (`format_doc_example_loads` in `src/model.rs`) loads the example bel
 | `format` | Always `"video-editor-project"`. |
 | `version` | `1` for a single timeline, `2` when the project contains nested timelines. |
 | `timelines` | Optional map from timeline IDs to objects containing `tracks`, `mark_in` and `mark_out`. The top-level tracks and marks always hold the main timeline. |
+| `timeline_names` | Optional map from timeline IDs to display names. ID `0` names the main timeline. Missing names default to Main Timeline or Timeline followed by the ID. |
 | `name` | The project's name. |
 | `settings` | `width` and `height` in pixels, `fps` as a fraction (`30000`/`1001` for 29.97), `sample_rate` in Hz. |
 | `mark_in`, `mark_out` | Optional in and out points (frames). |

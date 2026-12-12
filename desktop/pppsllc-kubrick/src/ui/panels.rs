@@ -252,32 +252,17 @@ impl EditorApp {
         );
         for (tab, name) in [
             (LeftTab::Media, "Media Pool"),
+            (LeftTab::Timelines, "Timelines"),
             (LeftTab::Effects, "Effects"),
         ] {
             if tabs.selectable_label(self.left_tab == tab, name).clicked() {
                 self.left_tab = tab;
+                self.rename_timeline = None;
             }
         }
-        tabs.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if self.left_tab == LeftTab::Media {
-                if ui
-                    .button("+ Import")
-                    .on_hover_text("Copy media files into the project (Ctrl+I)")
-                    .clicked()
-                {
-                    self.pick_import_files();
-                }
-                if ui
-                    .button("Folder")
-                    .on_hover_text("Show the project folder. Files you put in it appear here.")
-                    .clicked()
-                {
-                    library::open_path(&self.project.root);
-                }
-            }
-        });
         match self.left_tab {
             LeftTab::Media => self.media_pool(ui),
+            LeftTab::Timelines => self.timeline_browser(ui),
             LeftTab::Effects => self.effects(ui),
         }
     }
@@ -330,7 +315,105 @@ impl EditorApp {
         }
     }
 
+    fn timeline_browser(&mut self, ui: &mut Ui) {
+        let mut ids: Vec<_> = self.project.timelines.keys().copied().collect();
+        ids.push(self.project.active);
+        ids.sort_unstable();
+        egui::Frame::new().inner_margin(8.).show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("timeline_list")
+                .show(ui, |ui| {
+                    for &id in &ids {
+                        ui.push_id(id, |ui| {
+                            self.timeline_row(ui, id);
+                        });
+                    }
+                    if ids.len() == 1 {
+                        ui.label("Group clips with Timeline > Nest Selected Clips.");
+                    }
+                });
+        });
+    }
+
+    fn timeline_row(&mut self, ui: &mut Ui, id: crate::model::Id) {
+        let field_id = ui.make_persistent_id("edit");
+        let active = id == self.project.active;
+        let name = self.project.timeline_name(id);
+        let tracks = if active {
+            &self.project.tracks
+        } else {
+            &self.project.timelines[&id].tracks
+        };
+        let duration = self
+            .fps()
+            .timecode(tracks.iter().map(|t| t.end()).max().unwrap_or(0));
+        if let Some((_, mut draft)) = self.rename_timeline.take_if(|(target, _)| *target == id) {
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut draft)
+                    .id(field_id)
+                    .desired_width(f32::INFINITY),
+            );
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let valid = !draft.trim().is_empty();
+            ui.horizontal(|ui| {
+                let save = ui.add_enabled(valid, egui::Button::new("Save")).clicked();
+                if valid && (enter || save) {
+                    if name != draft.trim() {
+                        self.project.timeline_names.insert(id, draft.trim().into());
+                        self.mark_edit();
+                    }
+                } else if !ui.button("Cancel").clicked()
+                    && !ui.input(|i| i.key_pressed(egui::Key::Escape))
+                {
+                    self.rename_timeline = Some((id, draft));
+                }
+            });
+        } else {
+            ui.horizontal(|ui| {
+                let width = (ui.available_width() - 76.).max(60.);
+                if ui
+                    .add_sized(
+                        [width, 26.],
+                        egui::Button::selectable(active, &name).truncate(),
+                    )
+                    .on_hover_text(&name)
+                    .clicked()
+                    && !active
+                {
+                    self.open_timeline(id);
+                }
+                if ui.small_button("Rename").clicked() {
+                    self.rename_timeline = Some((id, name));
+                    ui.memory_mut(|m| m.request_focus(field_id));
+                }
+            });
+        }
+        let kind = if id == 0 { "Main" } else { "Nested" };
+        ui.small(format!(
+            "{kind}  ·  {duration}{}",
+            if active { "  ·  Editing" } else { "" }
+        ));
+        ui.separator();
+    }
+
     fn media_pool(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.add_space(6.);
+            if ui
+                .button("+ Import")
+                .on_hover_text("Copy media files into the project (Ctrl+I)")
+                .clicked()
+            {
+                self.pick_import_files();
+            }
+            if ui
+                .button("Folder")
+                .on_hover_text("Show the project folder. Files you put in it appear here.")
+                .clicked()
+            {
+                library::open_path(&self.project.root);
+            }
+        });
         ui.add_space(2.0);
         ui.horizontal(|ui| {
             ui.add_space(8.0);

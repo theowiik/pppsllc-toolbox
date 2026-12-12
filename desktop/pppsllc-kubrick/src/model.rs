@@ -877,6 +877,7 @@ pub struct Timeline {
 /// The parts of a project that undo/redo restores.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EditState {
+    pub timeline_names: BTreeMap<Id, String>,
     pub timelines: BTreeMap<Id, Timeline>,
     pub active: Id,
     pub settings: ProjectSettings,
@@ -892,6 +893,8 @@ pub struct Project {
     pub version: u32,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub timelines: BTreeMap<Id, Timeline>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub timeline_names: BTreeMap<Id, String>,
     // The active tracks live in Project.tracks. Main is always active on disk.
     #[serde(skip)]
     pub active: Id,
@@ -929,6 +932,7 @@ impl Project {
             version: 1,
             active: 0,
             timelines: BTreeMap::new(),
+            timeline_names: BTreeMap::new(),
             name: "Untitled".into(),
             settings: ProjectSettings::default(),
             mark_in: None,
@@ -1034,6 +1038,16 @@ impl Project {
         self.tracks
             .iter()
             .chain(self.timelines.values().flat_map(|t| &t.tracks))
+    }
+
+    pub fn timeline_name(&self, id: Id) -> String {
+        self.timeline_names.get(&id).cloned().unwrap_or_else(|| {
+            if id == 0 {
+                "Main Timeline".into()
+            } else {
+                format!("Timeline {id}")
+            }
+        })
     }
 
     pub fn switch_timeline(&mut self, id: Id) {
@@ -1189,6 +1203,7 @@ impl Project {
         EditState {
             active: self.active,
             timelines: self.timelines.clone(),
+            timeline_names: self.timeline_names.clone(),
             settings: self.settings.clone(),
             tracks: self.tracks.clone(),
             mark_in: self.mark_in,
@@ -1199,6 +1214,7 @@ impl Project {
     pub fn restore(&mut self, s: EditState) {
         self.active = s.active;
         self.timelines = s.timelines;
+        self.timeline_names = s.timeline_names;
         self.settings = s.settings;
         self.tracks = s.tracks;
         self.mark_in = s.mark_in;
@@ -1339,7 +1355,7 @@ impl Project {
 
     pub fn clip_name(&self, clip: &Clip) -> String {
         match &clip.source {
-            ClipSource::Timeline { id } => format!("Timeline {id}"),
+            ClipSource::Timeline { id } => self.timeline_name(*id),
             ClipSource::Media { path } => file_name(path).to_string(),
             ClipSource::Text(t) => {
                 let first = t.text.lines().next().unwrap_or("").trim();
