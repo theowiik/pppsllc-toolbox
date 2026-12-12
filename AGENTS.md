@@ -3,6 +3,16 @@
 Guidance for agents (Claude Code and others) working in this repository.
 `README.md` is the user-facing overview; `docs/` holds the longer guides.
 
+## Scope of work
+
+- Implement only the features the user explicitly requests in the tools they specify.
+  Limit supporting changes, tests and documentation to what the request needs.
+- [TODO.md](TODO.md) lists optional ideas.
+  A checklist entry, its position in the list or a similar feature in another app never grants permission to implement it.
+- Leave unrelated fixes, refactors and extra features alone.
+  If you spot something worth doing, mention it separately and wait for the user to request it.
+- If the requested feature is ambiguous or cannot be implemented as requested, ask before choosing a substitute or expanding the scope.
+
 ## Names
 
 Read [`docs/naming.md`](docs/naming.md) before naming anything. In short:
