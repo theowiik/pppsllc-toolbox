@@ -185,22 +185,30 @@ jobs:
                       return f"pppsllc-toolbox-{plain}{signature}"
               return None
           release = next(r for r in json.loads(gh("api", f"repos/{repository}/releases?per_page=100")) if r["tag_name"] == tag)
+          # Each asset's final name by its id; already renamed ones (a re-run) keep theirs.
+          final = {}
           for asset in release["assets"]:
               if asset["name"] == "latest.json":
                   continue
               name = new_name(asset["name"])
               if name is None:
-                  print(f"::warning::leaving {asset['name']} as it is")
+                  if not asset["name"].startswith("pppsllc-toolbox-"):
+                      print(f"::warning::leaving {asset['name']} as it is")
+                  final[str(asset["id"])] = asset["name"]
                   continue
               gh("api", "-X", "PATCH", f"repos/{repository}/releases/assets/{asset['id']}", "-f", f"name={name}")
-          gh("release", "download", tag, "--repo", repository, "--pattern", "latest.json")
+              final[str(asset["id"])] = name
+          gh("release", "download", tag, "--repo", repository, "--pattern", "latest.json", "--clobber")
           manifest = json.loads(Path("latest.json").read_text())
+          # tauri-action v0 wrote download URLs ending in the file name; v1 writes API URLs ending
+          # in the asset id (.../releases/assets/<id>). Either way, point at the plain download URL
+          # of the renamed file, which the updater fetches without any GitHub headers.
           for platform in manifest["platforms"].values():
-              head, _, last = platform["url"].rpartition("/")
-              name = new_name(unquote(last))
+              last = unquote(platform["url"].rstrip("/").rpartition("/")[2])
+              name = final.get(last) or new_name(last) or (last if last.startswith("pppsllc-toolbox-") else None)
               if name is None:
                   raise SystemExit(f"latest.json names an unknown file: {platform['url']}")
-              platform["url"] = f"{head}/{name}"
+              platform["url"] = f"https://github.com/{repository}/releases/download/{tag}/{name}"
           Path("latest.json").write_text(json.dumps(manifest, indent=2))
           gh("release", "upload", tag, "latest.json", "--repo", repository, "--clobber")
       - name: Download the renamed assets
