@@ -72,6 +72,13 @@ enum Pending {
 }
 
 enum Dialog {
+    Record {
+        inputs: Vec<crate::audio::recording::Input>,
+        selected: usize,
+        mono: Option<usize>,
+        channels: Result<usize, String>,
+        error: Option<String>,
+    },
     Path {
         kind: PathKind,
         text: String,
@@ -862,29 +869,22 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             if ui
-                .button("Rec")
-                .on_hover_text("Record the default audio input onto an empty playlist track")
+                .button("Rec…")
+                .on_hover_text("Choose an audio input before recording")
                 .clicked()
-                && self.recording.is_none()
             {
-                let start = if self.mode == PlayMode::Song {
-                    self.position.round() as u32
-                } else {
-                    0
-                };
-                match crate::audio::recording::Recording::start(
-                    projects_dir().join("Recordings"),
-                    start,
-                ) {
-                    Err(e) => self.set_status(e),
-                    Ok(take) => {
-                        self.mode = PlayMode::Song;
-                        self.sync_transport();
-                        self.audio.send(Command::Recording(true));
-                        self.seek(start as f64);
-                        self.audio.send(Command::Play);
-                        self.recording = Some(take);
+                match crate::audio::recording::inputs() {
+                    Ok(inputs) => {
+                        let channels = inputs[0].channels();
+                        self.dialog = Some(Dialog::Record {
+                            inputs,
+                            selected: 0,
+                            mono: None,
+                            channels,
+                            error: None,
+                        });
                     }
+                    Err(e) => self.set_status(e),
                 }
             }
             // PAT / SONG
@@ -1146,6 +1146,98 @@ impl App {
         let response = Modal::new(egui::Id::unique("dialog")).show(ctx, |ui| {
             ui.set_width(460.0);
             match &mut dialog {
+                Dialog::Record {
+                    inputs,
+                    selected,
+                    mono,
+                    channels,
+                    error,
+                } => {
+                    ui.heading("Record audio");
+                    ui.label("Input device");
+                    let previous = *selected;
+                    egui::ComboBox::from_id_salt("record_device")
+                        .width(ui.available_width())
+                        .selected_text(&inputs[*selected].name)
+                        .show_ui(ui, |ui| {
+                            for (i, input) in inputs.iter().enumerate() {
+                                ui.selectable_value(selected, i, &input.name);
+                            }
+                        });
+                    let input = &inputs[*selected];
+                    if *selected != previous {
+                        *channels = input.channels();
+                        *mono = None;
+                        *error = None;
+                    }
+                    match channels {
+                        Ok(n) if *n > 1 => {
+                            ui.label("Input channels");
+                            egui::ComboBox::from_id_salt("record_channels")
+                                .selected_text(mono.map_or_else(
+                                    || "Stereo 1 + 2".into(),
+                                    |i| format!("Mono {}", i + 1),
+                                ))
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(mono, None, "Stereo 1 + 2");
+                                    for i in 0..*n {
+                                        ui.selectable_value(
+                                            mono,
+                                            Some(i),
+                                            format!("Mono {}", i + 1),
+                                        );
+                                    }
+                                });
+                        }
+                        Ok(_) => {
+                            ui.label("Mono input");
+                        }
+                        Err(e) => {
+                            ui.colored_label(Color32::LIGHT_RED, e.as_str());
+                        }
+                    }
+                    ui.add_space(8.);
+                    ui.label(if self.mode == PlayMode::Song {
+                        "Start at the song playhead on an empty track."
+                    } else {
+                        "Switch to Song mode and record from the beginning."
+                    });
+                    if let Some(e) = error {
+                        ui.colored_label(Color32::LIGHT_RED, e.as_str());
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("Cancel").clicked() {
+                            keep = false;
+                        }
+                        if ui
+                            .add_enabled(channels.is_ok(), egui::Button::new("Start Recording"))
+                            .clicked()
+                        {
+                            let start = if self.mode == PlayMode::Song {
+                                self.position.round() as u32
+                            } else {
+                                0
+                            };
+                            match crate::audio::recording::Recording::start(
+                                projects_dir().join("Recordings"),
+                                start,
+                                &input.device,
+                                *mono,
+                            ) {
+                                Err(e) => *error = Some(e),
+                                Ok(take) => {
+                                    self.mode = PlayMode::Song;
+                                    self.sync_transport();
+                                    self.audio.send(Command::Recording(true));
+                                    self.seek(start as f64);
+                                    self.audio.send(Command::Play);
+                                    self.recording = Some(take);
+                                    keep = false;
+                                }
+                            }
+                        }
+                    });
+                }
                 Dialog::Path { kind, text, error } => {
                     let title = match kind {
                         PathKind::Open => "Open project",

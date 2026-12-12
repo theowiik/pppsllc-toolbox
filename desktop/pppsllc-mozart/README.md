@@ -24,15 +24,15 @@ It opens with a demo song: press Space to play it.
 
 ## Recording audio
 
-Choose your microphone or instrument interface as the system's default input.
 In Song mode, move the playhead to where you want the take to start.
-Click **Rec** to record while the song plays.
+Click **Rec…** and choose your microphone or audio interface.
+For a multichannel device, choose a single mono input or stereo inputs 1 and 2.
+Click **Start Recording** to begin, or **Cancel** to leave without recording.
 Starting from Pattern mode switches to Song mode and records from the beginning.
 Press **Space** or click **Stop Recording** to put the take on the first empty, unmuted playlist track.
 If all tracks are in use, Mozart adds a track.
 
 Each take plays through the master as a pattern backed by a WAV file.
-Mozart records mono or the first two input channels.
 Keep the WAV files in `pppsllc-mozart/Recordings` in your music folder because the project stores their paths.
 
 ## Running
