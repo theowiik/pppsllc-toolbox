@@ -27,10 +27,12 @@ from pppsllc_cli.img import (
 _FFMPEG = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
 
 
-def _image(path, size="640x480"):
-    """Write a test image with ffmpeg."""
+def _image(path, size="640x480", grain=False):
+    """Write a test image with ffmpeg; `grain` makes it compress like a photo, not a graphic."""
+    noise = ["-vf", "noise=alls=30:allf=t"] if grain else []
     subprocess.run(
-        ["ffmpeg", "-f", "lavfi", "-i", f"testsrc=size={size}", "-frames:v", "1", "-y", str(path)],
+        ["ffmpeg", "-f", "lavfi", "-i", f"testsrc=size={size}", *noise,
+         "-frames:v", "1", "-y", str(path)],
         check=True,
         capture_output=True,
     )
@@ -151,7 +153,7 @@ def test_size_delta_both_ways():
 
 @pytest.mark.skipif(not _FFMPEG, reason="ffmpeg/ffprobe not installed")
 def test_compress_shrinks_and_scales(tmp_path):
-    src = _image(tmp_path / "photo.png", size="1600x1200")
+    src = _image(tmp_path / "photo.png", size="1600x1200", grain=True)
     out = compress(src, preset="small")
     assert out == tmp_path / "photo.compressed.jpg"
     assert 0 < out.stat().st_size < src.stat().st_size

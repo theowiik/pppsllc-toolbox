@@ -45,7 +45,7 @@ A monorepo of **independent** projects, grouped by kind. Deliberately *not* a uv
 Inside a Python project (`cli/pppsllc-cli`, `web/pppsllc-sfx`):
 
 ```sh
-uv run pytest                             # tests
+uv run pytest                             # tests (ffmpeg tests skip without it: on NixOS wrap in `nix shell nixpkgs#ffmpeg nixpkgs#libheif -c`)
 uv run pytest tests/test_yt.py -k name    # single test
 uv run ruff check                         # lint
 uv run pppsllc-cli --help                   # run the CLI (needs ffmpeg on PATH)
