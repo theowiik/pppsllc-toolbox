@@ -475,3 +475,181 @@ fn projects_import_copies_and_sync() {
 fn clips_of(s: &EditorApp, track: usize) -> Vec<Clip> {
     s.project.tracks[track].clips.clone()
 }
+
+/// Adds a clip and returns the project file.
+fn with_clip(h: &mut Harness<'static, EditorApp>) -> PathBuf {
+    h.state_mut().append_media("Video/counter.mp4");
+    wait_for(h, "autosave", |s| !s.unsaved);
+    h.state().project_path.clone().unwrap()
+}
+
+fn add_title(h: &mut Harness<'static, EditorApp>) {
+    h.state_mut().add_title_at_playhead(0);
+    h.step();
+}
+
+#[test]
+fn old_projects_are_only_converted_with_a_backup() {
+    let (dir, config) = fresh_dirs("old-format");
+    let file = dir.join("Old.vproj");
+    let old = include_str!("../../tests/projects/v1.vproj");
+    std::fs::write(&file, old).unwrap();
+    let mut h = harness(StartOptions {
+        path: Some(file.clone()),
+        config_dir: Some(config),
+        ..Default::default()
+    });
+    wait_for(&mut h, "the folder", |s| s.scanned);
+    h.run_steps(5);
+    // Opening and Ctrl+S write nothing.
+    assert!(h.state_mut().save());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), old);
+    assert!(!dir.join(".kubrick").exists());
+
+    add_title(&mut h);
+    wait_for(&mut h, "autosave", |s| !s.unsaved);
+    let new = std::fs::read_to_string(&file).unwrap();
+    assert!(new.contains("\"version\": 3") && new.contains("\"saved_with\""));
+    let backups = crate::backup::list(&file);
+    assert_eq!(backups[0].original, Some(1));
+    assert_eq!(std::fs::read_to_string(&backups[0].path).unwrap(), old);
+
+    // Restoring it brings the old edit back, and keeps the one it replaces.
+    let clips = h.state().project.tracks[1].clips.len();
+    h.state_mut().restore_backup(&backups[0].path);
+    let old = Project::from_json(old, &dir).unwrap();
+    assert_eq!(h.state().project.tracks, old.tracks);
+    assert_eq!(Project::load(&file).unwrap().tracks, old.tracks);
+    assert!(
+        crate::backup::list(&file)
+            .iter()
+            .any(|b| std::fs::read_to_string(&b.path).unwrap() == new)
+    );
+    h.state_mut().undo();
+    assert_eq!(h.state().project.tracks[1].clips.len(), clips);
+}
+
+#[test]
+fn never_saves_over_a_file_it_cannot_read() {
+    let mut h = editor("broken");
+    let file = with_clip(&mut h);
+    let newer = std::fs::read_to_string(&file)
+        .unwrap()
+        .replace("\"version\": 3", "\"version\": 99");
+    library::write_atomic(&file, newer.as_bytes()).unwrap();
+    add_title(&mut h);
+    assert!(!h.state_mut().save(), "even before the next folder scan");
+    assert!(h.state().disk.broken.is_some());
+    std::thread::sleep(Duration::from_millis(900));
+    h.run_steps(20);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), newer);
+    // Closing asks instead of dropping the changes.
+    h.state_mut().request(Pending::Close);
+    assert!(h.state().pending.is_some() && h.state().project_path.is_some());
+    h.state_mut().pending = None;
+    // Replacing it is possible, and keeps it.
+    h.state_mut().save_mine();
+    assert!(!h.state().unsaved);
+    Project::load(&file).unwrap();
+    assert!(
+        crate::backup::list(&file)
+            .iter()
+            .any(|b| std::fs::read_to_string(&b.path).unwrap() == newer)
+    );
+}
+
+#[test]
+fn edits_on_two_devices_wait_for_a_choice() {
+    let mut h = editor("both");
+    let file = with_clip(&mut h);
+    add_title(&mut h);
+    let mut theirs = Project::load(&file).unwrap();
+    theirs.name = "Theirs".into();
+    library::write_atomic(&file, theirs.to_file().as_bytes()).unwrap();
+    assert!(!h.state_mut().save());
+    assert!(h.state().external.is_some());
+    std::thread::sleep(Duration::from_millis(900));
+    h.run_steps(20);
+    assert_eq!(Project::load(&file).unwrap().name, "Theirs");
+    h.state_mut().save_mine();
+    assert_eq!(Project::load(&file).unwrap().name, "both");
+    assert!(
+        crate::backup::list(&file)
+            .iter()
+            .any(|b| std::fs::read_to_string(&b.path).unwrap() == theirs.to_file())
+    );
+}
+
+#[test]
+fn does_not_save_without_a_backup_or_what_it_does_not_know() {
+    let mut h = editor("no-backup");
+    let file = h.state().project_path.clone().unwrap();
+    let before = std::fs::read(&file).unwrap();
+    let blocker = file.with_file_name(".kubrick");
+    std::fs::write(&blocker, "in the way").unwrap();
+    add_title(&mut h);
+    assert!(!h.state_mut().save());
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    std::fs::remove_file(&blocker).unwrap();
+    assert!(h.state_mut().save());
+
+    let unknown =
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .replacen("\"name\"", "\"sparkle\": 1, \"name\"", 1);
+    library::write_atomic(&file, unknown.as_bytes()).unwrap();
+    wait_for(&mut h, "read-only", |s| !s.disk.read_only.is_empty());
+    add_title(&mut h);
+    assert!(!h.state_mut().save());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), unknown);
+}
+
+#[test]
+fn upgrades_folder_names_when_asked() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = editor("folders");
+    let file = with_clip(&mut h);
+    let dir = file.parent().unwrap().to_path_buf();
+    // Until then new files go to the old folder.
+    assert_eq!(library::bin_for(&dir, MediaKind::Video), "Video");
+    let before = std::fs::read(&file).unwrap();
+    h.get_by_label("Upgrade Project").click();
+    wait_for(&mut h, "the new folder", |s| {
+        s.pool.iter().any(|p| p.rel == "videos/counter.mp4")
+    });
+    assert!(!h.state().disk.offer_upgrade);
+    assert!(!h.state().is_offline("videos/counter.mp4"));
+    assert_eq!(
+        clips(&h, TrackKind::Video, 0)[0].media(),
+        Some("videos/counter.mp4")
+    );
+    // A backup from before finds its files in the new folder, also when copied out.
+    let original = crate::backup::list(&file).remove(0);
+    assert_eq!(std::fs::read(&original.path).unwrap(), before);
+    h.state_mut().restore_backup(&original.path);
+    assert_eq!(
+        clips(&h, TrackKind::Video, 0)[0].media(),
+        Some("videos/counter.mp4")
+    );
+    let mut copy: serde_json::Value = serde_json::from_slice(&before).unwrap();
+    crate::upgrade::update_paths(&dir, &mut copy);
+    assert!(copy["media"]["videos/counter.mp4"].is_object());
+}
+
+#[cfg(unix)]
+#[test]
+fn links_become_real_files() {
+    let mut h = editor("links");
+    let dir = h.state().project.root.clone();
+    let link = dir.join("Audio/linked.wav");
+    std::os::unix::fs::symlink(testutil::tone(), &link).unwrap();
+    wait_for(&mut h, "the warning", |s| s.disk.links.len() == 1);
+    h.state().importer.replace_link(link.clone(), &dir);
+    wait_for(&mut h, "the copy", |s| s.disk.links.is_empty());
+    assert!(!link.is_symlink());
+    assert_eq!(
+        std::fs::read(&link).unwrap(),
+        std::fs::read(testutil::tone()).unwrap()
+    );
+    assert!(testutil::tone().is_file());
+}

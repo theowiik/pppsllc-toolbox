@@ -1,0 +1,235 @@
+{
+  "format": "video-editor-project",
+  "version": 3,
+  "saved_with": {
+    "version": "0.4.0",
+    "commit": "0000000000000000000000000000000000000000",
+    "ffmpeg": "9.1",
+    "platform": "linux-x86_64"
+  },
+  "timelines": {
+    "12": {
+      "tracks": [
+        {
+          "id": 13,
+          "kind": "video",
+          "enabled": true,
+          "locked": false,
+          "clips": [
+            {
+              "id": 14,
+              "start": 0,
+              "duration": 60,
+              "source": {
+                "type": "solid",
+                "color": "#1e3c6e"
+              }
+            }
+          ]
+        }
+      ],
+      "mark_in": null,
+      "mark_out": null
+    }
+  },
+  "timeline_names": {
+    "0": "Final cut",
+    "12": "Intro"
+  },
+  "name": "Holiday",
+  "settings": {
+    "width": 1920,
+    "height": 1080,
+    "fps": {
+      "num": 30,
+      "den": 1
+    },
+    "sample_rate": 48000
+  },
+  "mark_in": 30,
+  "mark_out": 240,
+  "tracks": [
+    {
+      "id": 1,
+      "kind": "video",
+      "enabled": true,
+      "locked": false,
+      "clips": [
+        {
+          "id": 6,
+          "start": 0,
+          "duration": 150,
+          "offset": 45,
+          "source": {
+            "type": "media",
+            "path": "videos/beach.mp4"
+          },
+          "link": 5,
+          "props": {
+            "zoom": {
+              "keys": [
+                {
+                  "frame": 45,
+                  "value": 1.0,
+                  "ease": "smooth"
+                },
+                {
+                  "frame": 194,
+                  "value": 1.25
+                }
+              ]
+            },
+            "blend": "linear_light",
+            "color": {
+              "gain": 1.5,
+              "curve": [
+                [
+                  0.0,
+                  0.25
+                ],
+                [
+                  1.0,
+                  0.75
+                ]
+              ],
+              "hue": -20.0
+            },
+            "effects": [
+              {
+                "kind": "vhs",
+                "amount": 0.5
+              },
+              {
+                "kind": "rgb_split",
+                "amount": {
+                  "keys": [
+                    {
+                      "frame": 45,
+                      "value": 0.0,
+                      "ease": "hold"
+                    },
+                    {
+                      "frame": 90,
+                      "value": 1.0
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "speed": -2.0
+        },
+        {
+          "id": 9,
+          "start": 150,
+          "duration": 90,
+          "source": {
+            "type": "media",
+            "path": "images/sunset.jpg"
+          },
+          "transition_in": {
+            "kind": "heart",
+            "duration": 30
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "kind": "video",
+      "enabled": true,
+      "locked": false,
+      "clips": [
+        {
+          "id": 10,
+          "start": 20,
+          "duration": 100,
+          "source": {
+            "type": "text",
+            "text": "Day one",
+            "font": "display",
+            "size": 120.0,
+            "color": "#ffffff",
+            "align": "center",
+            "outline": 0.0,
+            "outline_color": "#000000",
+            "shadow": true,
+            "background": false,
+            "background_color": "#000000a0",
+            "font_file": "fonts/Oswald.ttf"
+          },
+          "props": {
+            "y": 380.0,
+            "opacity": 0.9,
+            "fade_in": 10,
+            "fade_out": 10
+          }
+        },
+        {
+          "id": 15,
+          "start": 200,
+          "duration": 60,
+          "source": {
+            "type": "timeline",
+            "id": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "kind": "audio",
+      "enabled": true,
+      "locked": false,
+      "clips": [
+        {
+          "id": 7,
+          "start": 0,
+          "duration": 150,
+          "offset": 45,
+          "source": {
+            "type": "media",
+            "path": "videos/beach.mp4"
+          },
+          "link": 5,
+          "props": {
+            "volume": 0.5,
+            "low_pass": 800.0
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "kind": "audio",
+      "enabled": false,
+      "locked": false,
+      "clips": []
+    }
+  ],
+  "media": {
+    "images/sunset.jpg": {
+      "kind": "image",
+      "duration": 0.0,
+      "width": 4000,
+      "height": 3000,
+      "fps": 25.0,
+      "has_video": true,
+      "has_audio": false,
+      "video_codec": "mjpeg"
+    },
+    "videos/beach.mp4": {
+      "kind": "video",
+      "duration": 12.5,
+      "width": 1920,
+      "height": 1080,
+      "fps": 30.0,
+      "has_video": true,
+      "has_audio": true,
+      "video_codec": "h264",
+      "audio_codec": "aac",
+      "audio_rate": 48000,
+      "audio_channels": 2
+    }
+  }
+}

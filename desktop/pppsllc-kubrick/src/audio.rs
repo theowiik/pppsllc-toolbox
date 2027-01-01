@@ -1,7 +1,7 @@
 //! Timeline audio: the mixer (shared by playback and export) and the output device.
 
 use crate::decode::AudioDecoder;
-use crate::model::{ClipSource, Id, Project, Track, TrackKind};
+use crate::model::{Clip, ClipSource, Id, Project, Track, TrackKind};
 use anyhow::{Result, anyhow};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use parking_lot::Mutex;
@@ -14,6 +14,8 @@ struct Entry {
     path: PathBuf,
     dec: Option<AudioDecoder>,
     used: u64,
+    /// Low-pass filter memory: two stages for each channel.
+    filter: [[f32; 2]; 2],
 }
 
 /// Mixes all audio tracks of a project into interleaved stereo at a fixed rate.
@@ -41,6 +43,7 @@ impl Mixer {
             path: path.to_path_buf(),
             dec: None,
             used: 0,
+            filter: [[0.0; 2]; 2],
         });
         if e.path != path || (e.dec.is_none() && (e.used == 0 || tick.is_multiple_of(100))) {
             // Also retried now and then: the file may still be syncing.
@@ -107,11 +110,31 @@ impl Mixer {
                     info.has_audio
                         && self
                             .decoder(clip.id, &project.media_path(rel))
-                            .is_some_and(|dec| dec.read(media_pos, &mut scratch).is_ok())
+                            .is_some_and(|dec| {
+                                read_at_speed(
+                                    dec,
+                                    clip,
+                                    info.duration,
+                                    rate,
+                                    media_pos,
+                                    &mut scratch,
+                                )
+                                .is_ok()
+                            })
                 } else {
                     false
                 };
                 if ok {
+                    let low_pass = &clip.props.low_pass;
+                    if !low_pass.is_zero()
+                        && let Some(e) = self.decoders.get_mut(&clip.id)
+                    {
+                        let tf = from as f64 / rate * fpsf;
+                        let hz = low_pass.at(clip.local(tf)) as f64;
+                        if hz > 0.0 {
+                            low_pass_filter(&mut scratch, &mut e.filter, hz, rate);
+                        }
+                    }
                     let base = (from - b0) as usize;
                     let volume = &clip.props.volume;
                     let constant = (!volume.is_animated()).then_some(volume.value);
@@ -154,7 +177,12 @@ impl Mixer {
                 let lead = clip.transition_in.map(|t| t.before()).unwrap_or(0);
                 let start = (fps.secs(clip.start - lead) * rate).round() as i64;
                 if start > pos && start <= pos + horizon && !self.decoders.contains_key(&clip.id) {
-                    let media = (fps.secs(clip.offset - lead) * rate).round() as i64;
+                    let secs = fps.secs(clip.offset - lead);
+                    let secs = match project.clip_media(clip) {
+                        Some((_, info)) => clip.media_secs(secs, info.duration),
+                        None => secs,
+                    };
+                    let media = (secs * rate).round() as i64;
                     todo.push((clip.id, project.media_path(rel), media));
                 }
             }
@@ -165,6 +193,48 @@ impl Mixer {
                 let _ = dec.read(media.max(0), &mut tmp);
             }
         }
+    }
+}
+
+/// Reads a clip's sound from content sample `pos`. Other speeds play like a tape: faster is
+/// higher, and a negative speed plays backwards.
+fn read_at_speed(
+    dec: &mut AudioDecoder,
+    clip: &Clip,
+    duration: f64,
+    rate: f64,
+    pos: i64,
+    out: &mut [f32],
+) -> Result<()> {
+    if clip.speed == 1.0 {
+        return dec.read(pos, out);
+    }
+    let n = out.len() / 2;
+    let at = |i: usize| clip.media_secs((pos + i as i64) as f64 / rate, duration) * rate;
+    let (a, b) = (at(0), at(n.saturating_sub(1)));
+    let first = a.min(b).floor() as i64;
+    let len = (a.max(b).floor() as i64 - first + 2) as usize;
+    let mut src = vec![0f32; len * 2];
+    dec.read(first, &mut src)?;
+    for i in 0..n {
+        let p = at(i) - first as f64;
+        let k = (p.floor().max(0.0) as usize).min(len - 2);
+        let f = (p - k as f64) as f32;
+        for ch in 0..2 {
+            out[2 * i + ch] = src[2 * k + ch] * (1.0 - f) + src[2 * k + 2 + ch] * f;
+        }
+    }
+    Ok(())
+}
+
+/// Two one-pole stages (12 dB per octave).
+fn low_pass_filter(buf: &mut [f32], state: &mut [[f32; 2]; 2], hz: f64, rate: f64) {
+    let k = (1.0 - (-std::f64::consts::TAU * hz / rate).exp()) as f32;
+    for (i, s) in buf.iter_mut().enumerate() {
+        let [a, b] = &mut state[i % 2];
+        *a += (*s - *a) * k;
+        *b += (*a - *b) * k;
+        *s = *b;
     }
 }
 

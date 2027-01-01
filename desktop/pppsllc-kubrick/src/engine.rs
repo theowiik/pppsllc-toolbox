@@ -379,7 +379,7 @@ fn prefetch(
             // Same request the compositor will make when the clip comes up.
             let local = clip.offset - lead;
             let (tw, th) = crate::render::request_size(clip, info, size.0, size.1, local as f64);
-            let secs = fps.secs(local.max(0));
+            let secs = clip.media_secs(fps.secs(local.max(0)), info.duration);
             let _ = pool.video_frame(clip, &project.media_path(rel), secs, tw, th);
             return true;
         }

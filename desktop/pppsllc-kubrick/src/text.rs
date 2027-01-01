@@ -2,8 +2,10 @@
 
 use crate::model::{FontFace, TextAlign, TextStyle};
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
+use parking_lot::Mutex;
 use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 const ROBOTO: &[u8] = include_bytes!("../assets/fonts/Roboto-Regular.ttf");
@@ -35,6 +37,23 @@ fn font(face: FontFace) -> &'static FontRef<'static> {
     &fonts[FontFace::ALL.iter().position(|&f| f == face).unwrap()]
 }
 
+/// A font file from the project folder, loaded once per run. `None` when it can't be used.
+fn file_font(path: &Path) -> Option<&'static FontRef<'static>> {
+    type Fonts = Mutex<HashMap<PathBuf, &'static FontRef<'static>>>;
+    static FONTS: OnceLock<Fonts> = OnceLock::new();
+    let mut fonts = FONTS.get_or_init(Default::default).lock();
+    if let Some(f) = fonts.get(path) {
+        return Some(f);
+    }
+    // Leaked on purpose: a project uses a handful of fonts and they live as long as the app.
+    let bytes = std::fs::read(path).ok()?;
+    FontRef::try_from_slice(&bytes).ok()?;
+    let font = FontRef::try_from_slice(Box::leak(bytes.into_boxed_slice())).ok()?;
+    let font: &'static FontRef<'static> = Box::leak(Box::new(font));
+    fonts.insert(path.to_path_buf(), font);
+    Some(font)
+}
+
 /// Premultiplied RGBA image, centred on the text block.
 pub struct TextImage {
     pub w: u32,
@@ -43,7 +62,8 @@ pub struct TextImage {
 }
 
 /// Renders `style` with all sizes multiplied by `scale` (canvas pixels per project pixel).
-pub fn render(style: &TextStyle, scale: f32) -> TextImage {
+/// `font_file` is where `style.font_file` is on this computer.
+pub fn render(style: &TextStyle, scale: f32, font_file: Option<&Path>) -> TextImage {
     let px = style.size * scale;
     if px < 1.0 || style.text.trim().is_empty() {
         return TextImage {
@@ -52,7 +72,9 @@ pub fn render(style: &TextStyle, scale: f32) -> TextImage {
             data: vec![0; 4],
         };
     }
-    let f = font(style.font);
+    let f = font_file
+        .and_then(file_font)
+        .unwrap_or_else(|| font(style.font));
     let sf = f.as_scaled(PxScale::from(px));
     let line_h = sf.ascent() - sf.descent() + sf.line_gap();
 
@@ -284,6 +306,7 @@ fn style_key(style: &TextStyle, scale: f32) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     style.text.hash(&mut h);
     style.font.hash(&mut h);
+    style.font_file.hash(&mut h);
     style.size.to_bits().hash(&mut h);
     style.color.hash(&mut h);
     style.align.hash(&mut h);
@@ -304,12 +327,17 @@ pub struct TextCache {
 }
 
 impl TextCache {
-    pub fn get(&mut self, style: &TextStyle, scale: f32) -> Arc<TextImage> {
+    pub fn get(
+        &mut self,
+        style: &TextStyle,
+        scale: f32,
+        font_file: Option<&Path>,
+    ) -> Arc<TextImage> {
         let key = style_key(style, scale);
         if let Some(img) = self.map.get(&key) {
             return img.clone();
         }
-        let img = Arc::new(render(style, scale));
+        let img = Arc::new(render(style, scale, font_file));
         self.map.insert(key, img.clone());
         self.order.push_back(key);
         while self.order.len() > 48 {
@@ -333,7 +361,7 @@ mod tests {
         };
         style.outline = 4.0;
         style.background = true;
-        let img = render(&style, 0.5);
+        let img = render(&style, 0.5, None);
         assert!(img.w > 100 && img.h > 80, "{}x{}", img.w, img.h);
         // Some fully opaque white-ish pixels exist (text fill).
         let white = img
@@ -344,7 +372,7 @@ mod tests {
         assert!(white > 100, "{white}");
         for face in FontFace::ALL {
             style.font = face;
-            assert!(render(&style, 0.25).w > 10);
+            assert!(render(&style, 0.25, None).w > 10);
         }
     }
 }

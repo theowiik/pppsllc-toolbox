@@ -28,7 +28,7 @@ impl BrowserUi {
 }
 
 /// "5 min ago" style time.
-fn ago(t: Option<SystemTime>) -> String {
+pub(super) fn ago(t: Option<SystemTime>) -> String {
     let Some(t) = t else { return String::new() };
     let s = SystemTime::now()
         .duration_since(t)
@@ -126,7 +126,7 @@ impl EditorApp {
                         .small()
                         .color(theme::TEXT_DIM),
                 )
-                .on_hover_text("Creates a folder with Video, Photos, Audio and Exports inside");
+                .on_hover_text("Creates a folder with videos, images, audio, fonts and exports inside");
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let ok = !self.browser.name.trim().is_empty();
@@ -170,7 +170,7 @@ impl EditorApp {
         }
         ui.add_space(18.0);
         for line in [
-            "Each project is a folder. Its media lives inside it, in Video, Photos and Audio, and the edit is a readable .vproj file (plain JSON) next to them.",
+            "Each project is a folder. Its media lives inside it, in videos, images and audio, and the edit is a readable .vproj file (plain JSON) next to them.",
             "Imported files are copied in, so the folder has everything. Sync it (Syncthing, Dropbox, a USB stick) and open it on any computer.",
             "Changes save automatically and show up on your other devices when they sync.",
         ] {

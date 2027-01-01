@@ -42,13 +42,19 @@
               ./pppsllc-mozart/src
               ./pppsllc-mozart/assets
               ./pppsllc-kubrick/Cargo.toml
+              ./pppsllc-kubrick/build.rs
               ./pppsllc-kubrick/src
+              ./pppsllc-kubrick/tests
               ./pppsllc-kubrick/assets
               ./pppsllc-kubrick/FORMAT.md
               ./packaging/icons/${name}.svg
             ];
           };
           cargoLock.lockFile = ./Cargo.lock;
+          # Kubrick writes the commit into the projects it saves (pppsllc-kubrick/build.rs).
+          env = pkgs.lib.optionalAttrs (name == "pppsllc-kubrick") {
+            PPPSLLC_COMMIT = self.rev or self.dirtyRev or "";
+          };
           cargoBuildFlags = [ "-p" name ];
           cargoTestFlags = [ "-p" name "-p" "pppsllc-common" ];
           nativeBuildInputs = with pkgs; [

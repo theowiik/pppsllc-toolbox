@@ -56,6 +56,8 @@ pub struct FileEntry {
     pub rel: String,
     pub size: u64,
     pub modified: Option<SystemTime>,
+    /// It is a link to a file elsewhere, which doesn't sync.
+    pub link: bool,
 }
 
 /// Media files anywhere under `root` (a few levels deep), sorted by path. Hidden files, sync
@@ -72,7 +74,15 @@ pub fn scan_project(root: &Path) -> Vec<FileEntry> {
                 continue;
             }
             let p = e.path();
-            let Ok(meta) = e.metadata() else { continue };
+            let Ok(mut meta) = e.metadata() else { continue };
+            let link = meta.is_symlink();
+            if link {
+                // The linked file; links to folders aren't followed.
+                match std::fs::metadata(&p) {
+                    Ok(m) if m.is_file() => meta = m,
+                    _ => continue,
+                }
+            }
             if meta.is_dir() {
                 let exports = depth == 0 && name.eq_ignore_ascii_case(library::EXPORTS);
                 if depth < 5 && !exports {
@@ -85,6 +95,7 @@ pub fn scan_project(root: &Path) -> Vec<FileEntry> {
                     rel,
                     size: meta.len(),
                     modified: meta.modified().ok(),
+                    link,
                 });
             }
         }
@@ -206,7 +217,11 @@ impl ImportState {
 struct ImportJob {
     src: PathBuf,
     dest_dir: PathBuf,
+    /// The project folder, which the copy has to end up in.
+    root: PathBuf,
     size: u64,
+    /// The file is a link in the project, to be replaced by what it links to.
+    link: bool,
 }
 
 /// Copies files into the project folder one at a time on a background thread. Each copy is
@@ -258,8 +273,18 @@ impl Importer {
         Self { tx, state }
     }
 
-    /// Queues a copy of `src` into `dest_dir`.
-    pub fn copy(&self, src: PathBuf, dest_dir: PathBuf) {
+    /// Queues a copy of `src` into `dest_dir`, a folder in the project folder `root`.
+    pub fn copy(&self, src: PathBuf, dest_dir: PathBuf, root: &Path) {
+        self.queue(src, dest_dir, root, false);
+    }
+
+    /// Queues replacing a link in the project with a copy of the file it links to.
+    pub fn replace_link(&self, link: PathBuf, root: &Path) {
+        let dir = link.parent().unwrap_or(root).to_path_buf();
+        self.queue(link, dir, root, true);
+    }
+
+    fn queue(&self, src: PathBuf, dest_dir: PathBuf, root: &Path, link: bool) {
         let size = std::fs::metadata(&src).map(|m| m.len()).unwrap_or(0);
         {
             let mut s = self.state.lock();
@@ -272,7 +297,9 @@ impl Importer {
         let _ = self.tx.send(ImportJob {
             src,
             dest_dir,
+            root: root.to_path_buf(),
             size,
+            link,
         });
     }
 }
@@ -281,13 +308,25 @@ impl Importer {
 fn copy_into(job: &ImportJob, st: &Mutex<ImportState>) -> anyhow::Result<bool> {
     use std::io::{Read, Write};
     std::fs::create_dir_all(&job.dest_dir)?;
+    anyhow::ensure!(
+        job.dest_dir
+            .canonicalize()?
+            .starts_with(job.root.canonicalize()?),
+        "{} is a link to a folder outside the project",
+        job.dest_dir.display()
+    );
     let name = job
         .src
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "media".into());
-    let Some(dest) = library::copy_destination(&job.dest_dir, &name, job.size) else {
-        return Ok(false);
+    let dest = if job.link {
+        job.src.clone()
+    } else {
+        match library::copy_destination(&job.dest_dir, &name, job.size) {
+            Some(dest) => dest,
+            None => return Ok(false),
+        }
     };
     let part = job.dest_dir.join(format!(
         ".{}.part",
@@ -476,8 +515,8 @@ mod tests {
 
         let importer = Importer::new(egui::Context::default(), || {});
         let src = crate::testutil::tone();
-        importer.copy(src.clone(), root.join("Audio"));
-        importer.copy(src.clone(), root.join("Audio"));
+        importer.copy(src.clone(), root.join("Audio"), &root);
+        importer.copy(src.clone(), root.join("Audio"), &root);
         let t0 = std::time::Instant::now();
         while importer.state.lock().busy() {
             assert!(t0.elapsed() < Duration::from_secs(10));

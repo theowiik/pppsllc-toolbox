@@ -5,9 +5,13 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod audio;
+mod backup;
+mod check;
 mod decode;
+mod effects;
 mod engine;
 mod export;
+mod format;
 mod library;
 mod media;
 mod model;
@@ -16,6 +20,7 @@ mod render;
 mod testutil;
 mod text;
 mod ui;
+mod upgrade;
 
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -24,11 +29,17 @@ const USAGE: &str = "\
 Usage:
   pppsllc-kubrick [PROJECT.vproj | FOLDER]
   pppsllc-kubrick --export PROJECT.vproj OUTPUT [--codec NAME] [--quality high|standard|small] [--size WxH]
+      [--range START-END]
+  pppsllc-kubrick --check PROJECT.vproj
+  pppsllc-kubrick --version
 
 Opens the editor, optionally with a project. A folder opens the project inside it, or
 becomes a project if it has none.
---export renders a project without opening a window. Codec names: h264, h265, av1,
-prores, nvenc, hevc_nvenc, videotoolbox, amf, qsv (whichever this machine supports).";
+--export renders a project without opening a window; --range limits it to those timeline
+frames. Codec names: h264, h265, av1,
+prores, nvenc, hevc_nvenc, videotoolbox, amf, qsv (whichever this machine supports).
+--check tells if a project opens and has all its files, without changing it.
+--version names the exact build: version, commit, FFmpeg and system.";
 
 fn main() {
     attach_console();
@@ -42,6 +53,28 @@ fn main() {
     if args.iter().any(|a| a == "-h" || a == "--help") {
         println!("{USAGE}");
         return;
+    }
+    if args.iter().any(|a| a == "--version") {
+        let build = format::SavedWith::current();
+        println!(
+            "PPPSLLC Kubrick {}\ncommit {}\nFFmpeg {}\n{}",
+            build.version, build.commit, build.ffmpeg, build.platform
+        );
+        return;
+    }
+    if args.first().map(String::as_str) == Some("--check") {
+        let Some(file) = args.get(1) else {
+            eprintln!("{USAGE}");
+            std::process::exit(1);
+        };
+        let report = check::check(&PathBuf::from(file));
+        for line in &report.notes {
+            println!("{line}");
+        }
+        for line in &report.problems {
+            println!("! {line}");
+        }
+        std::process::exit(!report.problems.is_empty() as i32);
     }
     if args.first().map(String::as_str) == Some("--export") {
         std::process::exit(match cli_export(&args[1..]) {
@@ -101,6 +134,7 @@ fn cli_export(args: &[String]) -> anyhow::Result<()> {
     let mut codec = None;
     let mut quality = export::Quality::Standard;
     let mut size = None;
+    let mut range = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -125,6 +159,15 @@ fn cli_export(args: &[String]) -> anyhow::Result<()> {
                     .ok_or_else(|| anyhow!("--size needs WxH"))?;
                 size = Some((w.parse()?, h.parse()?));
             }
+            "--range" => {
+                let v = it
+                    .next()
+                    .ok_or_else(|| anyhow!("--range needs START-END"))?;
+                let (a, b) = v
+                    .split_once('-')
+                    .ok_or_else(|| anyhow!("--range needs START-END"))?;
+                range = Some((a.parse()?, b.parse()?));
+            }
             _ => positional.push(a.clone()),
         }
     }
@@ -140,6 +183,9 @@ fn cli_export(args: &[String]) -> anyhow::Result<()> {
     }
     let project = model::Project::load(&project_path)
         .with_context(|| format!("reading {}", project_path.display()))?;
+    for problem in &project.problems {
+        eprintln!("warning: {problem}");
+    }
     let codec = match codec {
         Some(c) => c,
         None => *export::detect_codecs()
@@ -154,7 +200,7 @@ fn cli_export(args: &[String]) -> anyhow::Result<()> {
         quality,
         width: w,
         height: h,
-        range: project.render_range(false),
+        range: range.unwrap_or_else(|| project.render_range(false)),
         audio: true,
     };
     let total = (settings.range.1 - settings.range.0).max(0) as u64;

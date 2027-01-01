@@ -7,6 +7,7 @@
 //! without asking the decoder for a new size every frame.
 
 use crate::decode::{VideoFrame, fit_size};
+use crate::effects;
 use crate::model::{
     Clip, ClipSource, MediaInfo, MediaKind, Project, TextStyle, Track, TrackKind, TransitionKind,
 };
@@ -72,7 +73,7 @@ pub trait FrameProvider {
 }
 
 #[inline(always)]
-fn mul255(a: u32, b: u32) -> u32 {
+pub(crate) fn mul255(a: u32, b: u32) -> u32 {
     let t = a * b + 128;
     (t + (t >> 8)) >> 8
 }
@@ -554,7 +555,33 @@ impl Compositor {
         }
     }
 
+    /// Draws a clip with its colour, effects and blend mode.
     fn draw(
+        &mut self,
+        dst: &mut Canvas,
+        ctx: &Ctx,
+        clip: &Clip,
+        frames: &mut dyn FrameProvider,
+        mut xf: Xf,
+    ) {
+        if !clip.props.needs_layer() {
+            return self.draw_plain(dst, ctx, clip, frames, xf);
+        }
+        let local = clip.local(ctx.frame as f64);
+        let (dx, dy) = effects::shake(&clip.props.effects, local, ctx.frame, ctx.h as f32);
+        xf.dx += dx;
+        xf.dy += dy;
+        let mut layer = Canvas::new(ctx.w, ctx.h);
+        self.draw_plain(&mut layer, ctx, clip, frames, xf);
+        effects::color(&mut layer, &clip.props.color);
+        for e in &clip.props.effects {
+            let amount = e.amount.at(local).clamp(0.0, 1.0);
+            effects::apply(&mut layer, e.kind, amount, ctx.frame);
+        }
+        effects::blend(dst, &layer, clip.props.blend);
+    }
+
+    fn draw_plain(
         &mut self,
         dst: &mut Canvas,
         ctx: &Ctx,
@@ -599,6 +626,7 @@ impl Compositor {
                 let path = ctx.project.media_path(rel);
                 let mut secs = ctx.project.fps().secs(clip.offset + ctx.frame - clip.start);
                 if info.kind != MediaKind::Image {
+                    secs = clip.media_secs(secs, info.duration);
                     secs = secs.clamp(0.0, (info.duration - 0.001).max(0.0));
                 }
                 let (fw, fh) = fit_size(info.width, info.height, ctx.w, ctx.h);
@@ -633,9 +661,11 @@ impl Compositor {
                 }
             }
             ClipSource::Text(style) => {
+                let font = style.font_file.as_ref().map(|f| ctx.project.media_path(f));
+                let font = font.as_deref();
                 if sampled {
                     let level = zoom_level(zoom);
-                    let img = self.text.get(style, ctx.s * level);
+                    let img = self.text.get(style, ctx.s * level, font);
                     let src = Src {
                         data: &img.data,
                         w: img.w,
@@ -645,7 +675,7 @@ impl Compositor {
                     };
                     draw_transformed(dst, &src, cx, cy, zoom / level, t.rotation, opacity);
                 } else {
-                    let img = self.text.get(style, ctx.s * zoom);
+                    let img = self.text.get(style, ctx.s * zoom, font);
                     let x0 = (cx - img.w as f32 / 2.0).round() as i32;
                     let y0 = (cy - img.h as f32 / 2.0).round() as i32;
                     blit_premul(dst, &img, x0, y0, opacity);
@@ -675,7 +705,7 @@ impl Compositor {
             shadow: false,
             ..TextStyle::default()
         };
-        let img = self.text.get(&style, ctx.s);
+        let img = self.text.get(&style, ctx.s, None);
         let x = (c.0 - img.w as f32 / 2.0).round() as i32;
         let y = (c.1 - img.h as f32 / 2.0).round() as i32;
         blit_premul(dst, &img, x, y, opacity);
@@ -790,6 +820,37 @@ impl Compositor {
                     TransitionKind::WipeUp => {
                         let e = edge(h);
                         mix_over(out, &la, &lb, |_, y| ramp(e - (h - y as f32)))
+                    }
+                    TransitionKind::Heart | TransitionKind::Star => {
+                        let shape = if kind == TransitionKind::Heart {
+                            effects::heart
+                        } else {
+                            effects::star
+                        };
+                        // Grows from nothing until it covers the corners.
+                        let r = (p * p * w.hypot(h) * 1.7).max(1.0);
+                        mix_over(out, &la, &lb, |x, y| {
+                            let u = (x as f32 - w / 2.0) / r;
+                            let v = (y as f32 - h / 2.0) / r;
+                            alpha_u8(-shape(u, v) * r / 3.0 + 0.5)
+                        })
+                    }
+                    TransitionKind::Additive | TransitionKind::NonAdditive => {
+                        effects::dissolve(out, &la, &lb, p, kind == TransitionKind::Additive)
+                    }
+                    TransitionKind::Flip => {
+                        let (img, turn) = if p < 0.5 { (&la, p) } else { (&lb, p - 1.0) };
+                        effects::flip(out, img, turn * std::f32::consts::PI)
+                    }
+                    TransitionKind::Glitch => {
+                        let mut m = if effects::flicker(ctx.frame, p) {
+                            lb.clone()
+                        } else {
+                            la.clone()
+                        };
+                        let k = 1.0 - (2.0 * p - 1.0).abs();
+                        effects::apply(&mut m, crate::model::EffectKind::Glitch, k, ctx.frame);
+                        effects::blend(out, &m, crate::model::Blend::Normal)
                     }
                     _ => {
                         let wb = alpha_u8(p);
@@ -1045,5 +1106,151 @@ mod tests {
         // Never larger than the file.
         assert_eq!(sampled_size(&info, 1920, 1080, 3.0), (3840, 2160));
         assert_eq!(sampled_size(&info, 1920, 1080, 1.0), (1920, 1080));
+    }
+
+    /// A test picture with edges and gradients, different for each file.
+    struct Pattern;
+    impl FrameProvider for Pattern {
+        fn video_frame(&mut self, c: &Clip, _: &Path, _: f64, w: u32, h: u32) -> Fetched {
+            let other = c.media().is_some_and(|m| m.ends_with("b.mp4"));
+            let mut data = Vec::new();
+            for y in 0..h {
+                for x in 0..w {
+                    let (u, v) = (x * 255 / w.max(1), y * 255 / h.max(1));
+                    let check = if (x * 8 / w + y * 4 / h).is_multiple_of(2) {
+                        220
+                    } else {
+                        60
+                    };
+                    let (r, g, b) = if other { (40, check, u) } else { (u, v, check) };
+                    data.extend_from_slice(&[r as u8, g as u8, b as u8, 255]);
+                }
+            }
+            Fetched::Frame(Arc::new(VideoFrame {
+                width: w,
+                height: h,
+                data,
+                time: 0.0,
+                opaque: true,
+            }))
+        }
+    }
+
+    /// Old projects have to keep looking the way they did. Every look has a picture in
+    /// `tests/looks`. When one changes, give the new look a new name in the project format
+    /// instead of replacing the picture. `KUBRICK_NEW_LOOKS=1` adds pictures that are missing.
+    #[test]
+    fn nothing_looks_different_than_before() {
+        use crate::model::{Blend, ColorAdjust, Effect, EffectKind, FontFace, TextStyle};
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/looks");
+        let media = |p: &mut Project, track: usize, start: i64, file: &str| {
+            let info = r#"{"kind":"video","duration":100.0,"width":640,"height":360,"fps":30.0,"has_video":true,"has_audio":false}"#;
+            p.media
+                .insert(file.into(), serde_json::from_str(info).unwrap());
+            let id = p.alloc_id();
+            let source = ClipSource::Media { path: file.into() };
+            p.insert_clip(track, Clip::new(id, start, 30, source));
+            id
+        };
+        let name = |v: serde_json::Value| v.as_str().unwrap().to_string();
+        let base = || {
+            let mut p = Project::new();
+            (p.settings.width, p.settings.height) = (640, 360);
+            p
+        };
+        let mut looks: Vec<(String, Project, i64)> = Vec::new();
+        for kind in EffectKind::ALL {
+            let mut p = base();
+            let id = media(&mut p, 0, 0, "a.mp4");
+            p.clip_mut(id).unwrap().props.effects = vec![Effect {
+                kind,
+                amount: Anim::constant(0.6),
+            }];
+            let n = name(serde_json::to_value(kind).unwrap());
+            looks.push((format!("effect-{n}"), p, 7));
+        }
+        for blend in Blend::ALL {
+            let mut p = base();
+            media(&mut p, 0, 0, "a.mp4");
+            let id = media(&mut p, 1, 0, "b.mp4");
+            p.clip_mut(id).unwrap().props.blend = blend;
+            let n = name(serde_json::to_value(blend).unwrap());
+            looks.push((format!("blend-{n}"), p, 7));
+        }
+        for kind in TransitionKind::ALL {
+            let mut p = base();
+            media(&mut p, 0, 0, "a.mp4");
+            let id = media(&mut p, 0, 30, "b.mp4");
+            p.clip_mut(id).unwrap().transition_in = Some(Transition { kind, duration: 20 });
+            let n = name(serde_json::to_value(kind).unwrap());
+            looks.push((format!("transition-{n}"), p, 27));
+        }
+        for font in FontFace::ALL {
+            let mut p = base();
+            let id = p.alloc_id();
+            let style = TextStyle {
+                text: "Abg".into(),
+                font,
+                size: 200.0,
+                outline: 8.0,
+                outline_color: [200, 30, 30, 255],
+                ..Default::default()
+            };
+            p.insert_clip(0, Clip::new(id, 0, 30, ClipSource::Text(style)));
+            let n = name(serde_json::to_value(font).unwrap());
+            looks.push((format!("font-{n}"), p, 7));
+        }
+        let mut p = base();
+        let id = media(&mut p, 0, 0, "a.mp4");
+        let props = &mut p.clip_mut(id).unwrap().props;
+        props.color = ColorAdjust {
+            gain: 1.3,
+            gamma: 1.4,
+            contrast: 1.2,
+            curve: vec![[0.0, 0.1], [0.5, 0.4], [1.0, 1.0]],
+            saturation: 0.7,
+            hue: 40.0,
+        };
+        looks.push(("color".into(), p.clone(), 7));
+        let props = &mut p.clip_mut(id).unwrap().props;
+        props.color = ColorAdjust::default();
+        props.rotation = Anim::constant(20.0);
+        props.zoom = Anim::constant(0.7);
+        props.x = Anim::constant(60.0);
+        props.fade_in = 14;
+        looks.push(("transform-and-fade".into(), p, 7));
+        let frozen = include_str!("../tests/projects/v3.vproj");
+        let frozen = Project::from_json(frozen, Path::new("/nowhere")).unwrap();
+        for frame in [60, 150, 210] {
+            looks.push((format!("project-v3-{frame}"), frozen.clone(), frame));
+        }
+
+        let mut changed = Vec::new();
+        for (name, p, frame) in looks {
+            let c = Compositor::new().render(&p, frame, 64, 36, &mut Pattern);
+            let mut now = b"P6 64 36 255\n".to_vec();
+            now.extend(c.bytes().chunks(4).flat_map(|px| &px[..3]));
+            let file = dir.join(format!("{name}.ppm"));
+            if !file.exists() && std::env::var_os("KUBRICK_NEW_LOOKS").is_some() {
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(&file, &now).unwrap();
+            }
+            let Ok(before) = std::fs::read(&file) else {
+                changed.push(format!("{name} (no picture yet)"));
+                continue;
+            };
+            assert_eq!(before.len(), now.len());
+            // Processors round a little differently.
+            let diff: u64 = before
+                .iter()
+                .zip(&now)
+                .map(|(a, b)| a.abs_diff(*b) as u64)
+                .sum();
+            let mean = diff as f64 / now.len() as f64;
+            if mean > 1.0 {
+                changed.push(format!("{name} (by {mean:.1})"));
+            }
+        }
+        assert!(changed.is_empty(), "looks changed: {}", changed.join(", "));
     }
 }

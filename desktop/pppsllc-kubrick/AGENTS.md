@@ -27,7 +27,18 @@ cargo test --release -p pppsllc-kubrick bench -- --ignored --nocapture --test-th
   `Project::media` holds probe results for every file seen in the folder; `to_json` writes only the ones the timeline uses.
 - The project file format is documented in `FORMAT.md`, and the test `format_doc_example_loads` checks its example against what the editor writes.
   New fields need `#[serde(default)]` and `skip_serializing_if` for their default, so old files load and unchanged files stay byte-identical (quiet for sync tools and diffs).
-  Bump `FORMAT_VERSION` only for changes old readers would misread.
+- **Every project ever saved must keep opening, and nothing may ever be lost.**
+  - Any change to what the file can hold, also a new optional field or effect, bumps `FORMAT_VERSION`, since older versions drop or refuse what they don't know.
+    Until a version is released, more can be added to it.
+  - Add a step to `MIGRATIONS` in `format.rs` (an empty one if nothing has to be converted), and never change or remove an old step.
+  - Add the field to `unknown_fields` and to the version table in `FORMAT.md`.
+  - Add a frozen project to `tests/projects/` for each new version, and never edit an old one.
+  - Never change how an existing effect, transition, blend mode or font looks: add a new one.
+    `tests/looks/` has a picture of each; `KUBRICK_NEW_LOOKS=1 cargo test -p pppsllc-kubrick looks` adds the missing ones.
+- All writes to an open project go through `EditorApp::save` (`ui/safety.rs`): it refuses when the file on disk isn't what was last read, and keeps a backup first.
+  Write `Project::to_file`, which records the build; compare `to_json`, which leaves that out.
+- New projects use `videos`, `images`, `audio`, `fonts` and `exports`.
+  Ask `library::bin_for` for a folder, since older projects keep `video` and `photos` until the user upgrades them (`upgrade.rs`).
 - The format id is still `video-editor-project`, from before the app was called PPPSLLC Kubrick: leave it, or every existing project stops loading.
   Old settings folders (`peter-suite/video-editor`) are moved to `<config>/pppsllc-kubrick` on start (`files::adopt_old_dir`); PPPSLLC Mozart does the same for `~/Music/music-maker`.
 - The media pool is the project folder.

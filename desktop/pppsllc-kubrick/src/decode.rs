@@ -692,7 +692,16 @@ impl AudioDecoder {
                 out.fill(0.0);
                 return Ok(());
             }
-            self.seek(pos.max(0));
+            // Start a little early, as an MP3's first frames after a seek can be silent. MP3s
+            // without a seek table can also land after the requested spot, or the end: go further back.
+            let mut back = self.rate as i64 / 10;
+            loop {
+                self.seek((pos - back).max(0));
+                if (self.decode_more()? && self.buf_pos <= pos) || back >= pos {
+                    break;
+                }
+                back *= 8;
+            }
         }
         while !self.at_end
             && (!self.synced || self.buf_pos + ((self.buf.len() / 2) as i64) < pos + n)
@@ -846,6 +855,17 @@ mod tests {
         // Before the start is silence too.
         dec.read(-9600, &mut buf).unwrap();
         assert!(buf.iter().all(|s| *s == 0.0));
+    }
+
+    #[test]
+    fn mp3_without_seek_table_has_no_silent_start() {
+        init();
+        let mut buf = vec![0f32; 480 * 2];
+        for secs in 1..10 {
+            let mut dec = AudioDecoder::open(&testutil::vbr(), 48000).unwrap();
+            dec.read(48000 * secs, &mut buf).unwrap();
+            assert!(buf.iter().any(|s| s.abs() > 0.05), "silent at {secs} s");
+        }
     }
 
     #[test]

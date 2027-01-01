@@ -530,6 +530,7 @@ impl EditorApp {
                     .show_value(false)
                     .trailing_fill(true),
             );
+            r.widget_info(|| egui::WidgetInfo::slider(true, z as f64, "Zoom"));
             if r.changed() {
                 let center = self.tl.scroll + (self.tl.width / 2.0 / self.tl.ppf) as f64;
                 self.tl.ppf = z.exp();

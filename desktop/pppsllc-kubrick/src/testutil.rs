@@ -205,6 +205,35 @@ pub fn rotated() -> PathBuf {
     out
 }
 
+/// 20 s, noise and then a 1 kHz sine, as a variable bitrate MP3 without a seek table.
+pub fn vbr() -> PathBuf {
+    ensure();
+    let p = media_dir().join("vbr.mp3");
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    make(
+        &p,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=1000:sample_rate=48000:duration=10",
+            "-f",
+            "lavfi",
+            "-i",
+            "anoisesrc=r=48000:a=0.5:d=10:s=1",
+            "-filter_complex",
+            "[1][0]concat=n=2:v=0:a=1",
+            "-c:a",
+            "libmp3lame",
+            "-q:a",
+            "0",
+            "-write_xing",
+            "0",
+        ],
+    );
+    p
+}
+
 /// A project rooted at the test media folder with the given files in its media table.
 /// Returns the project and each file's project-relative path.
 pub fn project_with(files: &[PathBuf]) -> (crate::model::Project, Vec<String>) {

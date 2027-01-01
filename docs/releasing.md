@@ -27,6 +27,7 @@ A new pair comes from `cargo tauri signer generate -w ~/.tauri/pppsllc-toolbox.k
 ## PPPSLLC Mozart and PPPSLLC Kubrick
 
 Each app releases on its own; the steps are the same for both (shown for PPPSLLC Kubrick).
+Never delete an old release: projects record the version that saved them, and PPPSLLC Toolbox installs old versions from there.
 
 1. Bump `version` in the app's `desktop/pppsllc-kubrick/Cargo.toml` (the Nix package reads it from there).
 2. Push a matching tag, or run its workflow by hand (Actions ▸ PPPSLLC Kubrick ▸ Run workflow) with "release" ticked, which tags the commit for you:

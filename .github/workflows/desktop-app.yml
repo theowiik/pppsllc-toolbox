@@ -19,6 +19,8 @@ on:
 env:
   CARGO_TERM_COLOR: always
   APP: ${{ inputs.app }}
+  # PPPSLLC Kubrick writes the commit into the projects it saves.
+  PPPSLLC_COMMIT: ${{ github.sha }}
   # FFmpeg bundled into PPPSLLC Kubrick's Windows and Linux downloads (BtbN's builds). gpl
   # includes the x264 and x265 encoders, which makes those downloads GPL; lgpl drops them.
   FFMPEG_VERSION: "9.1"

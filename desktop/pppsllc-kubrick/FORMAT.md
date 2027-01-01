@@ -11,7 +11,7 @@ A unit test (`format_doc_example_loads` in `src/model.rs`) loads the example bel
 ```json
 {
   "format": "video-editor-project",
-  "version": 1,
+  "version": 3,
   "name": "Holiday",
   "settings": {
     "width": 1920,
@@ -38,7 +38,7 @@ A unit test (`format_doc_example_loads` in `src/model.rs`) loads the example bel
           "offset": 45,
           "source": {
             "type": "media",
-            "path": "Video/beach.mp4"
+            "path": "videos/beach.mp4"
           },
           "link": 5,
           "props": {
@@ -63,7 +63,7 @@ A unit test (`format_doc_example_loads` in `src/model.rs`) loads the example bel
           "duration": 90,
           "source": {
             "type": "media",
-            "path": "Photos/sunset.jpg"
+            "path": "images/sunset.jpg"
           },
           "transition_in": {
             "kind": "cross_dissolve",
@@ -117,7 +117,7 @@ A unit test (`format_doc_example_loads` in `src/model.rs`) loads the example bel
           "offset": 45,
           "source": {
             "type": "media",
-            "path": "Video/beach.mp4"
+            "path": "videos/beach.mp4"
           },
           "link": 5,
           "props": {
@@ -135,7 +135,7 @@ A unit test (`format_doc_example_loads` in `src/model.rs`) loads the example bel
     }
   ],
   "media": {
-    "Photos/sunset.jpg": {
+    "images/sunset.jpg": {
       "kind": "image",
       "duration": 0.0,
       "width": 4000,
@@ -145,7 +145,7 @@ A unit test (`format_doc_example_loads` in `src/model.rs`) loads the example bel
       "has_audio": false,
       "video_codec": "mjpeg"
     },
-    "Video/beach.mp4": {
+    "videos/beach.mp4": {
       "kind": "video",
       "duration": 12.5,
       "width": 1920,
@@ -169,7 +169,8 @@ A unit test (`format_doc_example_loads` in `src/model.rs`) loads the example bel
 | Key | Meaning |
 | --- | --- |
 | `format` | Always `"video-editor-project"`. |
-| `version` | `1` for a single timeline, `2` when the project contains nested timelines. |
+| `version` | The format version, always the newest when written: `3` (see [Versions](#versions)). |
+| `saved_with` | The build that last saved the file (see [Versions](#versions)). Not in the example. |
 | `timelines` | Optional map from timeline IDs to objects containing `tracks`, `mark_in` and `mark_out`. The top-level tracks and marks always hold the main timeline. |
 | `timeline_names` | Optional map from timeline IDs to display names. ID `0` names the main timeline. Missing names default to Main Timeline or Timeline followed by the ID. |
 | `name` | The project's name. |
@@ -192,6 +193,7 @@ Clips on one track never overlap.
 | `id` | Unique in the project. |
 | `start`, `duration` | Position on the timeline, in frames. |
 | `offset` | Where the clip starts inside its content, in frames: the in-point of a media file. Default 0. |
+| `speed` | Playback speed of a media file, default 1. 2 is twice as fast, and a negative speed plays backwards from the file's end. `offset` and keyframes count in frames at this speed. |
 | `source` | What it shows (below). |
 | `link` | Clips with the same `link` (usually a video and its sound) are selected, moved and cut together. |
 | `props` | Transform and levels (below). |
@@ -199,8 +201,8 @@ Clips on one track never overlap.
 
 `source` is one of:
 
-- `{"type": "media", "path": "Video/a.mp4"}`: a file in the project folder, path relative and `/`-separated on every OS.
-- `{"type": "text", …}`: a title: `text`, `font` (`sans`, `sans_bold`, `display`, `condensed`, `serif`, `mono`), `size` (pixels at project size), `color`, `align` (`left`, `center`, `right`), `outline` (width in pixels), `outline_color`, `shadow`, `background`, `background_color`.
+- `{"type": "media", "path": "videos/a.mp4"}`: a file in the project folder, path relative and `/`-separated on every OS.
+- `{"type": "text", …}`: a title: `text`, `font` (`sans`, `sans_bold`, `display`, `condensed`, `serif`, `mono`), `size` (pixels at project size), `color`, `align` (`left`, `center`, `right`), `outline` (width in pixels), `outline_color`, `shadow`, `background`, `background_color`, and optionally `font_file` (a font file in the project folder, used instead of `font`).
 - `{"type": "solid", "color": "#1e3c6e"}`: a full-frame colour.
 - `{"type": "timeline", "id": 12}` plays the video or audio of timeline 12 according to the containing track.
   All timelines share project settings, media and the ID allocator.
@@ -210,7 +212,7 @@ Clips on one track never overlap.
 
 Colours are `"#rrggbb"`, or `"#rrggbbaa"` with transparency.
 
-Transition kinds: `cross_dissolve`, `dip_to_black`, `dip_to_white`, `wipe_left`, `wipe_right`, `wipe_up`, `wipe_down`, `push_left`, `push_right`, `zoom`.
+Transition kinds: `cross_dissolve`, `dip_to_black`, `dip_to_white`, `wipe_left`, `wipe_right`, `wipe_up`, `wipe_down`, `push_left`, `push_right`, `zoom`, `heart`, `star`, `additive`, `non_additive`, `flip`, `glitch`.
 Audio tracks only cross-fade.
 
 ### Properties and keyframes
@@ -223,8 +225,18 @@ Audio tracks only cross-fade.
 | `opacity` | 0 to 1 | 1 |
 | `volume` | Linear gain (0.5 is about -6 dB) | 1 |
 | `fade_in`, `fade_out` | Fade lengths in frames from the clip's edges | 0 |
+| `low_pass` | Low-pass filter for sound: the cutoff in Hz, 0 for off | 0 |
+| `blend` | How the picture combines with the tracks below: `normal`, `add`, `screen`, `multiply`, `overlay`, `lighten`, `darken`, `difference`, `linear_light` | `normal` |
+| `color` | Colour correction (below) | none |
+| `effects` | A list of `{"kind": …, "amount": …}`, applied in order (below) | none |
 
-All of them except the fades can be animated.
+`color` holds `gain`, `gamma`, `contrast`, `curve`, `saturation` and `hue`, applied in that order.
+All default to 1, except `hue` (degrees, 0) and `curve` (a sorted list of `[in, out]` points from 0 to 1, empty for off).
+
+Effect kinds: `blur`, `glitch`, `invert`, `kaleidoscope`, `mirror`, `noise`, `pixelate`, `posterize`, `rgb_split`, `shake`, `vhs`, `wave`.
+An effect's `amount` goes from 0 (off) to 1 (strong).
+
+The transform, `opacity`, `volume`, `low_pass` and effect amounts can be animated.
 An animated value is `{"keys": [...]}` instead of a number.
 Each key has a `frame`, a `value`, and optionally an `ease` that shapes the way to the next key: `linear` (the default), `smooth` (eases out and in) or `hold` (jumps at the next key).
 Before the first key the value is the first key's, after the last key the last key's.
@@ -232,7 +244,30 @@ Before the first key the value is the first key's, after the last key the last k
 A key's `frame` counts in the clip's content, like `offset`: timeline frame = `start` − `offset` + `frame`.
 So trimming or splitting a clip never moves its animation.
 
+## Versions
+
+| Version | What came with it |
+| --- | --- |
+| 1 | The first format (Kubrick 0.3.0). |
+| 2 | Nested timelines: `timelines`, `timeline_names` and the `timeline` source. Never released on its own. |
+| 3 | `speed`, `blend`, `color`, `effects`, `low_pass`, `font_file`, six more transitions, and `saved_with`. |
+
+Kubrick opens every older version.
+It converts the file in memory, one version at a time, and writes nothing until you change something.
+Before the first save in a newer format it keeps the original (see below).
+A file from a newer version is refused.
+A file with keys Kubrick doesn't know, or with paths that leave the project folder, opens read-only.
+
+`saved_with` holds `version`, `commit` (the full git hash, ending in `-dirty` if the build had uncommitted changes), `ffmpeg` and `platform`.
+It only changes when the project does.
+
 ## Files next to it
+
+- `.kubrick/backups/`: what the project file was before it was overwritten, as `Name.<UTC time>.<hash>.vproj`.
+  The 20 newest stay, and the last one of each day for 30 days.
+- `.kubrick/backups/originals/`: the file as it was before an upgrade, as `Name.v<version>.<hash>.vproj`.
+  Kubrick never deletes these.
+- `.kubrick/renames/`: which folders and files an upgrade renamed, so backups from before it find their media.
 
 - `Name.sync-conflict-<date>-<device>.vproj`: a copy Syncthing keeps when two computers changed the project at the same time.
   The editor offers to switch to it or delete it.

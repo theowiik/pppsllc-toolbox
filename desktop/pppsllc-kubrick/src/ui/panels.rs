@@ -4,8 +4,8 @@ use super::{DragPayload, EditorApp, LeftTab, PoolState, theme, truncate};
 use crate::export::{self, ExportProgress, ExportStatus, Quality, VideoCodec};
 use crate::library;
 use crate::model::{
-    Anim, Clip, ClipSource, Ease, FPS_PRESETS, FontFace, MediaKind, Param, TextAlign, TextStyle,
-    TrackKind, TransitionKind,
+    Anim, Blend, Clip, ClipSource, ColorAdjust, Ease, Effect, EffectKind, FPS_PRESETS, FontFace,
+    MediaKind, Param, TextAlign, TextStyle, TrackKind, TransitionKind,
 };
 use egui::{
     Align2, Color32, FontId, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2,
@@ -1352,13 +1352,25 @@ impl EditorApp {
                                     .suffix("%")
                                     .fixed_decimals(0),
                             );
+                            r.widget_info(|| egui::WidgetInfo::slider(true, pct as f64, "Opacity"));
                             if r.changed() {
                                 *v = pct / 100.0;
                             }
                             r
                         },
                     );
+                    ui.label(RichText::new("Blend").color(theme::TEXT_DIM));
+                    egui::ComboBox::from_id_salt(("blend", id))
+                        .selected_text(c.props.blend.name())
+                        .show_ui(ui, |ui| {
+                            for b in Blend::ALL {
+                                ui.selectable_value(&mut c.props.blend, b, b.name());
+                            }
+                        });
+                    ui.end_row();
                 });
+            color_section(ui, id, &mut c.props.color);
+            effects_section(ui, id, &mut c.props.effects, inside, lf);
         } else {
             section(ui, "Audio");
             egui::Grid::new(("aud", id))
@@ -1372,11 +1384,26 @@ impl EditorApp {
                                 .suffix(" dB")
                                 .fixed_decimals(1),
                         );
+                        r.widget_info(|| egui::WidgetInfo::slider(true, db as f64, "Volume"));
                         if r.changed() {
                             *v = db_to_lin(db);
                         }
                         r
                     });
+                    ui.label(RichText::new("Low pass").color(theme::TEXT_DIM));
+                    let mut hz = c.props.low_pass.at(lf as f64);
+                    let r = ui
+                        .add(
+                            egui::DragValue::new(&mut hz)
+                                .range(0.0..=20000.0)
+                                .speed(10.0)
+                                .suffix(" Hz"),
+                        )
+                        .on_hover_text("Muffles the sound above this frequency. 0 is off.");
+                    if r.changed() {
+                        c.props.low_pass.set(lf, hz);
+                    }
+                    ui.end_row();
                 });
         }
         if c.props.has_keys() || kind == TrackKind::Video {
@@ -1402,6 +1429,7 @@ impl EditorApp {
                 ui.end_row();
             });
 
+        let mut new_speed = None;
         if let Some(rel) = c.media() {
             section(ui, "Source");
             let offline = self.is_offline(rel);
@@ -1419,6 +1447,28 @@ impl EditorApp {
                             Color32::from_rgb(230, 110, 110),
                             "Offline: not in the project folder",
                         );
+                        ui.end_row();
+                    }
+                    let still = self
+                        .project
+                        .media_info(rel)
+                        .is_some_and(|i| i.kind == crate::model::MediaKind::Image);
+                    if !still {
+                        ui.label(RichText::new("Speed").color(theme::TEXT_DIM));
+                        let mut pct = c.speed * 100.0;
+                        let r = ui
+                            .add(
+                                egui::DragValue::new(&mut pct)
+                                    .range(-1000.0..=1000.0)
+                                    .speed(1.0)
+                                    .suffix("%"),
+                            )
+                            .on_hover_text(
+                                "200% is twice as fast. A negative speed plays backwards.",
+                            );
+                        if r.changed() && pct.abs() >= 5.0 {
+                            new_speed = Some(pct / 100.0);
+                        }
                         ui.end_row();
                     }
                     ui.label(RichText::new("In point").color(theme::TEXT_DIM));
@@ -1440,6 +1490,15 @@ impl EditorApp {
                 });
         }
 
+        if let Some(v) = new_speed {
+            // A linked clip (the sound of this picture) keeps the same speed.
+            for id in self.project.linked_group(id) {
+                self.project.set_speed(id, v);
+            }
+            if let Some(n) = self.project.clip(id) {
+                (c.speed, c.offset, c.duration) = (n.speed, n.offset, n.duration);
+            }
+        }
         if c != orig {
             if let Some(slot) = self.project.clip_mut(id) {
                 *slot = c;
@@ -1477,7 +1536,7 @@ impl EditorApp {
                 ui.heading("PPPSLLC Kubrick");
                 ui.label("A lightweight video editor, like DaVinci Resolve but simpler. By PPPSLLC.");
                 ui.label("Projects are plain folders with readable JSON files, made to sync between devices.");
-                ui.label(RichText::new(format!("Version {} · egui · FFmpeg · cpal", env!("CARGO_PKG_VERSION"))).color(theme::TEXT_DIM));
+                ui.label(RichText::new(format!("Version {} · egui · FFmpeg · cpal", crate::format::SavedWith::current().label())).color(theme::TEXT_DIM));
             });
         self.show_about = open;
     }
@@ -1572,6 +1631,15 @@ impl EditorApp {
                             .color(theme::TEXT_DIM),
                         );
                         ui.end_row();
+                        if let Some(build) = &self.project.saved_with {
+                            ui.label("Last saved with");
+                            ui.label(RichText::new(build.label()).small().color(theme::TEXT_DIM))
+                                .on_hover_text(format!(
+                                    "Commit {}\nFFmpeg {}\n{}",
+                                    build.commit, build.ffmpeg, build.platform
+                                ));
+                            ui.end_row();
+                        }
                     });
                 s.width = s.width.max(16) & !1;
                 s.height = s.height.max(16) & !1;
@@ -1599,10 +1667,7 @@ impl EditorApp {
         }
         if self.export_ui.path.is_empty() {
             let ext = self.export_ui.codec.map(|c| c.extension()).unwrap_or("mp4");
-            self.export_ui.path = self
-                .project
-                .root
-                .join(library::EXPORTS)
+            self.export_ui.path = library::exports_dir(&self.project.root)
                 .join(format!(
                     "{}.{ext}",
                     library::sanitize_file_name(&self.project.name)
@@ -1819,7 +1884,7 @@ impl EditorApp {
             && !dir.is_dir()
         {
             // The project's own Exports folder is created on demand.
-            let exports = self.project.root.join(library::EXPORTS);
+            let exports = library::exports_dir(&self.project.root);
             if dir != exports || std::fs::create_dir_all(dir).is_err() {
                 self.set_status(format!("Folder does not exist: {}", dir.display()));
                 return;
@@ -1883,7 +1948,95 @@ fn transition_icon(k: TransitionKind) -> &'static str {
         TransitionKind::PushLeft => "⏪",
         TransitionKind::PushRight => "⏩",
         TransitionKind::Zoom => "🔍",
+        TransitionKind::Heart => "❤",
+        TransitionKind::Star => "⭐",
+        TransitionKind::Additive => "➕",
+        TransitionKind::NonAdditive => "◑",
+        TransitionKind::Flip => "🔄",
+        TransitionKind::Glitch => "⚡",
     }
+}
+
+fn color_section(ui: &mut Ui, id: crate::model::Id, adj: &mut ColorAdjust) {
+    section(ui, "Color");
+    egui::Grid::new(("color", id))
+        .num_columns(2)
+        .spacing([10.0, 6.0])
+        .show(ui, |ui| {
+            for (name, v, range) in [
+                ("Gain", &mut adj.gain, 0.0..=8.0),
+                ("Gamma", &mut adj.gamma, 0.2..=5.0),
+                ("Contrast", &mut adj.contrast, 0.0..=4.0),
+                ("Saturation", &mut adj.saturation, 0.0..=4.0),
+                ("Hue", &mut adj.hue, -180.0..=180.0),
+            ] {
+                ui.label(RichText::new(name).color(theme::TEXT_DIM));
+                let speed = if name == "Hue" { 1.0 } else { 0.01 };
+                ui.add(
+                    egui::DragValue::new(v)
+                        .range(range)
+                        .speed(speed)
+                        .max_decimals(2),
+                );
+                ui.end_row();
+            }
+        });
+    if !adj.is_default() && ui.small_button("Reset Color").clicked() {
+        *adj = ColorAdjust::default();
+    }
+}
+
+fn effects_section(
+    ui: &mut Ui,
+    id: crate::model::Id,
+    effects: &mut Vec<Effect>,
+    inside: bool,
+    lf: i64,
+) {
+    section(ui, "Effects");
+    let mut remove = None;
+    egui::Grid::new(("fx", id))
+        .num_columns(4)
+        .spacing([10.0, 6.0])
+        .show(ui, |ui| {
+            for (i, e) in effects.iter_mut().enumerate() {
+                ui.label(RichText::new(e.kind.name()).color(theme::TEXT_DIM));
+                let animated = e.amount.is_animated();
+                let mut pct = e.amount.at(lf as f64) * 100.0;
+                let slider = egui::Slider::new(&mut pct, 0.0..=100.0)
+                    .suffix("%")
+                    .fixed_decimals(0);
+                let r = ui.add_enabled(inside || !animated, slider);
+                r.widget_info(|| {
+                    egui::WidgetInfo::slider(inside || !animated, pct as f64, e.kind.name())
+                });
+                if r.changed() {
+                    e.amount.set(lf, pct / 100.0);
+                }
+                let on_key = e.amount.key_index(lf).is_some();
+                if key_button(ui, on_key, animated, inside).clicked() {
+                    e.amount.toggle_key(lf);
+                }
+                if ui.small_button("Remove").clicked() {
+                    remove = Some(i);
+                }
+                ui.end_row();
+            }
+        });
+    if let Some(i) = remove {
+        effects.remove(i);
+    }
+    ui.menu_button("Add Effect", |ui| {
+        for kind in EffectKind::ALL {
+            if ui.button(kind.name()).clicked() {
+                effects.push(Effect {
+                    kind,
+                    amount: Anim::constant(0.5),
+                });
+                ui.close();
+            }
+        }
+    });
 }
 
 fn color_edit(ui: &mut Ui, c: &mut [u8; 4]) -> egui::Response {

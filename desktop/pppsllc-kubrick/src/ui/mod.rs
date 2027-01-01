@@ -4,6 +4,7 @@
 
 mod browser;
 mod panels;
+mod safety;
 #[cfg(test)]
 mod tests;
 pub mod theme;
@@ -121,6 +122,7 @@ pub struct EditorApp {
     saved_json: String,
     /// Size and time of the project file after our last read or write.
     disk_meta: Option<(u64, SystemTime)>,
+    disk: safety::DiskState,
     unsaved: bool,
     last_edit: Instant,
     /// The project file changed on disk while there were unsaved edits here.
@@ -171,6 +173,8 @@ pub struct EditorApp {
     show_about: bool,
     copy_as: Option<String>,
     pending: Option<Pending>,
+    report: Option<crate::check::Report>,
+    backups: Option<Vec<crate::backup::Backup>>,
     close_ok: bool,
     status: Option<(String, Instant)>,
     codecs: Arc<Mutex<Option<Vec<VideoCodec>>>>,
@@ -190,10 +194,7 @@ fn file_meta(p: &Path) -> Option<(u64, SystemTime)> {
 
 /// Sort order of media pool folders: the standard ones first.
 fn bin_order(bin: &str) -> (usize, String) {
-    let i = library::BINS
-        .iter()
-        .position(|(b, _)| b.eq_ignore_ascii_case(bin))
-        .unwrap_or(if bin.is_empty() { 4 } else { 3 });
+    let i = library::bin_index(bin).unwrap_or(if bin.is_empty() { 4 } else { 3 });
     (i, bin.to_lowercase())
 }
 
@@ -223,6 +224,7 @@ impl EditorApp {
             project_path: None,
             saved_json: String::new(),
             disk_meta: None,
+            disk: safety::DiskState::default(),
             unsaved: false,
             last_edit: Instant::now(),
             external: None,
@@ -270,6 +272,8 @@ impl EditorApp {
             show_about: false,
             copy_as: None,
             pending: None,
+            report: None,
+            backups: None,
             close_ok: false,
             status: None,
             codecs,
@@ -935,11 +939,25 @@ impl EditorApp {
 
     fn open_project(&mut self, path: &Path) {
         self.rename_timeline = None;
-        match Project::load(path) {
-            Ok(p) => {
+        let root = path.parent().unwrap_or(Path::new("."));
+        let resumed = match &self.settings.dir {
+            Some(config) => crate::upgrade::resume(root, config),
+            None => Ok(()),
+        };
+        let meta = file_meta(path);
+        let read = std::fs::read_to_string(path)
+            .map_err(anyhow::Error::from)
+            .and_then(|text| Ok((Project::from_json(&text, root)?, text)));
+        match read {
+            Ok((p, text)) => {
                 self.close_project();
                 self.saved_json = p.to_json();
-                self.disk_meta = file_meta(path);
+                self.disk_meta = meta;
+                self.disk.bytes = Some(text.into_bytes());
+                self.disk.read_only = p.problems.clone();
+                self.disk.offer_upgrade = p.problems.is_empty()
+                    && crate::upgrade::is_needed(&p.root)
+                    && !self.settings.keep_folder_names.contains(&p.root);
                 self.project = p;
                 self.project_path = Some(path.to_path_buf());
                 self.watcher.watch(&self.project.root, path);
@@ -949,7 +967,12 @@ impl EditorApp {
                 self.tl.fit_pending = true;
                 self.engine_dirty = true;
                 let name = self.project.name.clone();
-                self.set_status(format!("Opened {name}"));
+                match resumed {
+                    Ok(()) => self.set_status(format!("Opened {name}")),
+                    Err(e) => {
+                        self.set_status(format!("Renaming the folders is only half done: {e:#}"))
+                    }
+                }
             }
             Err(e) => {
                 let msg = format!("Could not open {}: {e:#}", path.display());
@@ -968,6 +991,9 @@ impl EditorApp {
         self.project_path = None;
         self.saved_json.clear();
         self.disk_meta = None;
+        self.disk = safety::DiskState::default();
+        self.report = None;
+        self.backups = None;
         self.unsaved = false;
         self.external = None;
         self.conflicts.clear();
@@ -985,30 +1011,6 @@ impl EditorApp {
         self.tl.fit_pending = true;
         self.export_ui = panels::ExportUi::default();
         self.browser.refresh_now();
-    }
-
-    /// Writes the project file if it changed. Returns false on failure.
-    fn save(&mut self) -> bool {
-        let Some(path) = self.project_path.clone() else {
-            return false;
-        };
-        let json = self.project.to_json();
-        if json == self.saved_json && path.exists() {
-            self.unsaved = false;
-            return true;
-        }
-        match library::write_atomic(&path, json.as_bytes()) {
-            Ok(()) => {
-                self.saved_json = json;
-                self.unsaved = false;
-                self.disk_meta = file_meta(&path);
-                true
-            }
-            Err(e) => {
-                self.set_status(format!("Could not save: {e:#}"));
-                false
-            }
-        }
     }
 
     /// Saves a copy of the timeline under a new name next to the current one (sharing the
@@ -1029,7 +1031,7 @@ impl EditorApp {
         }
         let mut copy = self.project.clone();
         copy.name = name.trim().to_string();
-        match library::write_atomic(&file, copy.to_json().as_bytes()) {
+        match library::write_atomic(&file, copy.to_file().as_bytes()) {
             Ok(()) => {
                 self.save();
                 self.open_project(&file);
@@ -1042,8 +1044,10 @@ impl EditorApp {
         if self.unsaved && !self.settings.autosave {
             self.pending = Some(what);
         } else {
-            if self.unsaved {
-                self.save();
+            if self.unsaved && !self.save() {
+                // Ask rather than lose the changes.
+                self.pending = Some(what);
+                return;
             }
             self.run_pending(what);
         }
@@ -1084,15 +1088,16 @@ impl EditorApp {
                 let base = library::folder_name(&base);
                 for (file, sub) in media_files_under(&p) {
                     let kind = media::kind_by_extension(&file).unwrap_or(MediaKind::Video);
-                    let mut dest = root.join(library::bin_for(kind)).join(&base);
+                    let mut dest = root.join(library::bin_for(&root, kind)).join(&base);
                     for part in &sub {
                         dest.push(library::folder_name(part));
                     }
-                    self.importer.copy(file, dest);
+                    self.importer.copy(file, dest, &root);
                     queued += 1;
                 }
             } else if let Some(kind) = media::kind_by_extension(&p) {
-                self.importer.copy(p, root.join(library::bin_for(kind)));
+                self.importer
+                    .copy(p, root.join(library::bin_for(&root, kind)), &root);
                 queued += 1;
             } else {
                 skipped += 1;
@@ -1111,6 +1116,12 @@ impl EditorApp {
             return;
         }
         self.scanned = true;
+        self.disk.links = l
+            .files
+            .iter()
+            .filter(|f| f.link)
+            .map(|f| f.rel.clone())
+            .collect();
         let mut old: HashMap<String, PoolItem> =
             self.pool.drain(..).map(|p| (p.rel.clone(), p)).collect();
         for f in l.files {
@@ -1158,34 +1169,6 @@ impl EditorApp {
         self.conflicts = l.conflicts;
     }
 
-    /// The project file changed on disk: another device (through a sync tool) or another
-    /// program saved it. Reload it, or ask when there are unsaved edits here.
-    fn check_external_change(&mut self) {
-        let Some(path) = self.project_path.clone() else {
-            return;
-        };
-        let meta = file_meta(&path);
-        if meta.is_none() || meta == self.disk_meta {
-            return;
-        }
-        self.disk_meta = meta;
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            return;
-        };
-        let Ok(theirs) = Project::from_json(&text, &self.project.root) else {
-            // Half written or not a project: wait for the next change.
-            return;
-        };
-        if theirs.to_json() == self.saved_json {
-            return;
-        }
-        if self.unsaved {
-            self.external = Some(theirs);
-        } else {
-            self.apply_external(theirs, "Updated with changes from another device");
-        }
-    }
-
     /// Replaces the timeline with `theirs`, as an undoable step.
     fn apply_external(&mut self, theirs: Project, msg: &str) {
         self.push_undo(self.project.edit_state());
@@ -1202,6 +1185,8 @@ impl EditorApp {
             mark_in: theirs.mark_in,
             mark_out: theirs.mark_out,
         });
+        self.project.saved_with = theirs.saved_with;
+        self.disk.read_only = theirs.problems;
         self.project.validate();
         self.saved_json = self.project.to_json();
         self.unsaved = false;
@@ -1209,34 +1194,6 @@ impl EditorApp {
         self.after_restore();
         self.unsaved = false;
         self.set_status(msg);
-    }
-
-    /// Switches to the version Syncthing kept as a conflict copy, then removes the copy.
-    fn use_conflict_copy(&mut self, copy: &Path) {
-        match std::fs::read_to_string(copy)
-            .map_err(anyhow::Error::from)
-            .and_then(|t| Project::from_json(&t, &self.project.root))
-        {
-            Ok(theirs) => {
-                self.apply_external(
-                    theirs,
-                    "Switched to the other device's version (Ctrl+Z undoes it)",
-                );
-                self.unsaved = true;
-                if self.save() {
-                    let _ = std::fs::remove_file(copy);
-                }
-            }
-            Err(e) => self.set_status(format!("Could not read {}: {e:#}", copy.display())),
-        }
-        self.conflicts.retain(|c| c != copy);
-    }
-
-    fn discard_conflict_copy(&mut self, copy: &Path) {
-        if let Err(e) = std::fs::remove_file(copy) {
-            self.set_status(format!("Could not remove {}: {e}", copy.display()));
-        }
-        self.conflicts.retain(|c| c != copy);
     }
 
     fn request_previews(&mut self, rel: &str, info: &MediaInfo) {
@@ -1357,6 +1314,7 @@ impl EditorApp {
             && self.settings.autosave
             && !self.interacting
             && self.pending.is_none()
+            && self.save_blocked().is_none()
             && self.last_edit.elapsed() > Duration::from_millis(800)
         {
             self.save();
@@ -1696,6 +1654,8 @@ impl EditorApp {
                     if menu_item(ui, "Show Project Folder", "") {
                         library::open_path(&self.project.root);
                     }
+                    ui.separator();
+                    self.safety_menu(ui);
                 });
             }
             ui.menu_button("Help", |ui| {
@@ -1922,57 +1882,6 @@ impl EditorApp {
         );
     }
 
-    /// Banners for sync events: the file changed elsewhere while there are local edits, or
-    /// Syncthing kept a conflicting copy.
-    fn sync_banner(&mut self, ui: &mut egui::Ui) {
-        if self.external.is_some() {
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("⚠").color(theme::ACCENT));
-                ui.label("This project was changed on another device while you were editing here.");
-                if ui.button("Load Their Version").clicked()
-                    && let Some(theirs) = self.external.take()
-                {
-                    self.apply_external(
-                        theirs,
-                        "Loaded the other device's version (Ctrl+Z undoes it)",
-                    );
-                }
-                if ui.button("Keep Mine").clicked() {
-                    self.external = None;
-                    self.unsaved = true;
-                    self.save();
-                }
-            });
-        }
-        for copy in self.conflicts.clone() {
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("⚠").color(theme::ACCENT));
-                let name = copy
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                ui.label(format!("Your sync tool kept a conflicting version: {name}"));
-                if ui
-                    .button("Use That Version")
-                    .on_hover_text("Undo (Ctrl+Z) brings this one back")
-                    .clicked()
-                {
-                    self.use_conflict_copy(&copy);
-                }
-                if ui
-                    .button("Keep This One")
-                    .on_hover_text("Deletes the conflicting copy")
-                    .clicked()
-                {
-                    self.discard_conflict_copy(&copy);
-                }
-                if ui.button("Show").clicked() {
-                    library::reveal(&copy);
-                }
-            });
-        }
-    }
-
     /// Development aid used for screenshots: builds a small edit from the media pool.
     fn dev_automation(&mut self, ctx: &egui::Context) {
         let pool_ready = self.scanned
@@ -2111,14 +2020,14 @@ impl eframe::App for EditorApp {
                 .frame(egui::Frame::new().fill(theme::BG))
                 .show(ui, |ui| self.browser_ui(ui));
         } else {
-            if self.external.is_some() || !self.conflicts.is_empty() {
+            if self.has_banner() {
                 egui::Panel::top("sync")
                     .frame(
                         egui::Frame::new()
                             .fill(egui::Color32::from_rgb(0x3a, 0x2c, 0x1c))
                             .inner_margin(egui::Margin::symmetric(10, 4)),
                     )
-                    .show(ui, |ui| self.sync_banner(ui));
+                    .show(ui, |ui| self.banners(ui));
             }
             egui::Panel::bottom("timeline")
                 .resizable(true)
@@ -2146,6 +2055,7 @@ impl eframe::App for EditorApp {
         self.windows(&ctx);
         self.pending_dialog(&ctx);
         self.copy_as_dialog(&ctx);
+        self.safety_windows(&ctx);
         self.drag_preview(&ctx);
         self.end_interaction(&ctx);
         self.sync_engine();

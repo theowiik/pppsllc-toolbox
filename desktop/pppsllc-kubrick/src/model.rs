@@ -6,6 +6,7 @@
 //! animation. Media is referenced by a path relative to the project file, written with `/`.
 //! See `FORMAT.md` for the file format.
 
+use crate::format::{self, SavedWith};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Component, Path, PathBuf};
@@ -16,8 +17,9 @@ pub type Id = u64;
 pub const EXTENSION: &str = "vproj";
 /// The `format` field of every project file.
 pub const FORMAT: &str = "video-editor-project";
-/// The newest file format version this build reads and the one it writes.
-pub const FORMAT_VERSION: u32 = 2;
+/// The file format version this build writes. It reads this one and every older one
+/// (`format::migrate`).
+pub const FORMAT_VERSION: u32 = 3;
 
 // ---------------------------------------------------------------------------------------------
 // Time
@@ -176,13 +178,24 @@ pub fn relative_path(root: &Path, abs: &Path) -> Option<String> {
 /// Joins a `/`-separated relative path onto `root` with the platform's separator.
 pub fn join_relative(root: &Path, rel: &str) -> PathBuf {
     let mut p = root.to_path_buf();
-    for part in rel
-        .split('/')
-        .filter(|s| !s.is_empty() && *s != "." && *s != "..")
-    {
-        p.push(part);
+    for part in rel.split('/') {
+        // Only plain names: no `..`, and no `C:` on Windows, which would replace the root.
+        p.extend(
+            Path::new(part)
+                .components()
+                .filter(|c| matches!(c, Component::Normal(_))),
+        );
     }
     p
+}
+
+/// True for a path that doesn't stay inside the project folder on every system, such as
+/// `../a.mp4`, `/a.mp4`, `C:/a.mp4` or a Windows network path.
+fn leaves_folder(rel: &str) -> bool {
+    let b = rel.as_bytes();
+    rel.starts_with(['/', '\\'])
+        || (b.len() > 1 && b[0].is_ascii_alphabetic() && b[1] == b':')
+        || rel.split(['/', '\\']).any(|part| part == "..")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -391,7 +404,7 @@ impl Anim {
         }
     }
 
-    fn is_zero(&self) -> bool {
+    pub fn is_zero(&self) -> bool {
         self.keys.is_empty() && self.value == 0.0
     }
 
@@ -463,6 +476,9 @@ pub struct TextStyle {
     pub background: bool,
     #[serde(with = "hex_color")]
     pub background_color: [u8; 4],
+    /// A font file in the project folder (relative path), used instead of `font`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_file: Option<String>,
 }
 
 impl Default for TextStyle {
@@ -478,6 +494,7 @@ impl Default for TextStyle {
             shadow: true,
             background: false,
             background_color: [0, 0, 0, 160],
+            font_file: None,
         }
     }
 }
@@ -497,6 +514,162 @@ pub enum ClipSource {
         #[serde(with = "hex_color")]
         color: [u8; 4],
     },
+}
+
+/// How a clip's picture is combined with the tracks below it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Blend {
+    #[default]
+    Normal,
+    Add,
+    Screen,
+    Multiply,
+    Overlay,
+    Lighten,
+    Darken,
+    Difference,
+    LinearLight,
+}
+
+impl Blend {
+    pub const ALL: [Blend; 9] = [
+        Blend::Normal,
+        Blend::Add,
+        Blend::Screen,
+        Blend::Multiply,
+        Blend::Overlay,
+        Blend::Lighten,
+        Blend::Darken,
+        Blend::Difference,
+        Blend::LinearLight,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Blend::Normal => "Normal",
+            Blend::Add => "Add",
+            Blend::Screen => "Screen",
+            Blend::Multiply => "Multiply",
+            Blend::Overlay => "Overlay",
+            Blend::Lighten => "Lighten",
+            Blend::Darken => "Darken",
+            Blend::Difference => "Difference",
+            Blend::LinearLight => "Linear light",
+        }
+    }
+
+    fn is_normal(&self) -> bool {
+        *self == Blend::Normal
+    }
+}
+
+/// Colour correction, applied in the order of the fields.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ColorAdjust {
+    /// Multiplies the picture, 1 = unchanged.
+    #[serde(skip_serializing_if = "is_one_f32")]
+    pub gain: f32,
+    /// Above 1 lifts the shadows and midtones.
+    #[serde(skip_serializing_if = "is_one_f32")]
+    pub gamma: f32,
+    #[serde(skip_serializing_if = "is_one_f32")]
+    pub contrast: f32,
+    /// Points `[in, out]` from 0 to 1, sorted, with straight lines between them. Empty = off.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub curve: Vec<[f32; 2]>,
+    /// 0 is black and white, 1 unchanged.
+    #[serde(skip_serializing_if = "is_one_f32")]
+    pub saturation: f32,
+    /// Degrees around the colour wheel.
+    #[serde(skip_serializing_if = "is_zero_f32")]
+    pub hue: f32,
+}
+
+impl Default for ColorAdjust {
+    fn default() -> Self {
+        Self {
+            gain: 1.0,
+            gamma: 1.0,
+            contrast: 1.0,
+            curve: Vec::new(),
+            saturation: 1.0,
+            hue: 0.0,
+        }
+    }
+}
+
+impl ColorAdjust {
+    pub fn is_default(&self) -> bool {
+        *self == ColorAdjust::default()
+    }
+}
+
+fn is_one_f32(v: &f32) -> bool {
+    *v == 1.0
+}
+
+fn is_zero_f32(v: &f32) -> bool {
+    *v == 0.0
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EffectKind {
+    Blur,
+    Glitch,
+    Invert,
+    Kaleidoscope,
+    Mirror,
+    Noise,
+    Pixelate,
+    Posterize,
+    RgbSplit,
+    Shake,
+    Vhs,
+    Wave,
+}
+
+impl EffectKind {
+    pub const ALL: [EffectKind; 12] = [
+        EffectKind::Blur,
+        EffectKind::Glitch,
+        EffectKind::Invert,
+        EffectKind::Kaleidoscope,
+        EffectKind::Mirror,
+        EffectKind::Noise,
+        EffectKind::Pixelate,
+        EffectKind::Posterize,
+        EffectKind::RgbSplit,
+        EffectKind::Shake,
+        EffectKind::Vhs,
+        EffectKind::Wave,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            EffectKind::Blur => "Blur",
+            EffectKind::Glitch => "Glitch",
+            EffectKind::Invert => "Invert",
+            EffectKind::Kaleidoscope => "Kaleidoscope",
+            EffectKind::Mirror => "Mirror",
+            EffectKind::Noise => "Noise",
+            EffectKind::Pixelate => "Pixelate",
+            EffectKind::Posterize => "Posterize",
+            EffectKind::RgbSplit => "RGB Split",
+            EffectKind::Shake => "Shake",
+            EffectKind::Vhs => "VHS",
+            EffectKind::Wave => "Wave",
+        }
+    }
+}
+
+/// A picture effect. `amount` goes from 0 (off) to 1 (strong) and can be keyframed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Effect {
+    pub kind: EffectKind,
+    pub amount: Anim,
 }
 
 /// Clip properties. The transform and levels can be keyframed.
@@ -524,6 +697,16 @@ pub struct ClipProps {
     pub fade_in: i64,
     #[serde(skip_serializing_if = "is_zero_i64")]
     pub fade_out: i64,
+    #[serde(skip_serializing_if = "Blend::is_normal")]
+    pub blend: Blend,
+    #[serde(skip_serializing_if = "ColorAdjust::is_default")]
+    pub color: ColorAdjust,
+    /// Applied in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<Effect>,
+    /// Low-pass filter for audio clips: the cutoff in Hz, 0 for off.
+    #[serde(skip_serializing_if = "Anim::is_zero")]
+    pub low_pass: Anim,
 }
 
 impl Default for ClipProps {
@@ -537,6 +720,10 @@ impl Default for ClipProps {
             volume: Anim::constant(1.0),
             fade_in: 0,
             fade_out: 0,
+            blend: Blend::Normal,
+            color: ColorAdjust::default(),
+            effects: Vec::new(),
+            low_pass: Anim::constant(0.0),
         }
     }
 }
@@ -610,6 +797,11 @@ impl ClipProps {
         }
     }
 
+    /// True when the clip has to be drawn on a layer of its own before it is combined.
+    pub fn needs_layer(&self) -> bool {
+        !self.blend.is_normal() || !self.color.is_default() || !self.effects.is_empty()
+    }
+
     /// True when position, zoom or rotation change over time.
     pub fn has_motion(&self) -> bool {
         self.x.is_animated()
@@ -645,10 +837,16 @@ pub enum TransitionKind {
     PushLeft,
     PushRight,
     Zoom,
+    Heart,
+    Star,
+    Additive,
+    NonAdditive,
+    Flip,
+    Glitch,
 }
 
 impl TransitionKind {
-    pub const ALL: [TransitionKind; 10] = [
+    pub const ALL: [TransitionKind; 16] = [
         TransitionKind::CrossDissolve,
         TransitionKind::DipToBlack,
         TransitionKind::DipToWhite,
@@ -659,6 +857,12 @@ impl TransitionKind {
         TransitionKind::PushLeft,
         TransitionKind::PushRight,
         TransitionKind::Zoom,
+        TransitionKind::Heart,
+        TransitionKind::Star,
+        TransitionKind::Additive,
+        TransitionKind::NonAdditive,
+        TransitionKind::Flip,
+        TransitionKind::Glitch,
     ];
 
     pub fn name(self) -> &'static str {
@@ -673,6 +877,12 @@ impl TransitionKind {
             TransitionKind::PushLeft => "Push Left",
             TransitionKind::PushRight => "Push Right",
             TransitionKind::Zoom => "Zoom",
+            TransitionKind::Heart => "Heart",
+            TransitionKind::Star => "Star",
+            TransitionKind::Additive => "Additive Dissolve",
+            TransitionKind::NonAdditive => "Non-Additive Dissolve",
+            TransitionKind::Flip => "Flip",
+            TransitionKind::Glitch => "Glitch",
         }
     }
 
@@ -710,6 +920,10 @@ pub struct Clip {
     /// Where the clip starts inside its content (the in-point of a media file).
     #[serde(default, skip_serializing_if = "is_zero_i64")]
     pub offset: i64,
+    /// Playback speed of a media file: 2 is twice as fast, a negative speed plays backwards
+    /// from the file's end. `offset` counts frames of the content at this speed.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub speed: f64,
     pub source: ClipSource,
     /// Clips that share a link id are selected, moved and cut together.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -727,6 +941,7 @@ impl Clip {
             start,
             duration,
             offset: 0,
+            speed: 1.0,
             source,
             link: None,
             props: ClipProps::default(),
@@ -747,6 +962,15 @@ impl Clip {
         match &self.source {
             ClipSource::Media { path } => Some(path),
             _ => None,
+        }
+    }
+
+    /// Seconds into a file of `duration` seconds at content time `secs`.
+    pub fn media_secs(&self, secs: f64, duration: f64) -> f64 {
+        if self.speed < 0.0 {
+            duration + secs * self.speed
+        } else {
+            secs * self.speed
         }
     }
 
@@ -790,6 +1014,14 @@ impl Clip {
             .fade_out
             .clamp(0, self.duration - self.props.fade_in);
     }
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+fn is_one(v: &f64) -> bool {
+    *v == 1.0
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -891,6 +1123,9 @@ pub struct Project {
     /// Always [`FORMAT`]; lets other tools recognise the file.
     pub format: String,
     pub version: u32,
+    /// The build that last saved the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_with: Option<SavedWith>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub timelines: BTreeMap<Id, Timeline>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -914,6 +1149,9 @@ pub struct Project {
     /// The folder the project file is in. Media paths are relative to it.
     #[serde(skip)]
     pub root: PathBuf,
+    /// Why the file it was read from must not be overwritten; empty when it can be.
+    #[serde(skip)]
+    pub problems: Vec<String>,
 }
 
 impl Default for Project {
@@ -929,7 +1167,8 @@ impl Project {
     pub fn new() -> Self {
         let mut p = Project {
             format: FORMAT.into(),
-            version: 1,
+            version: FORMAT_VERSION,
+            saved_with: None,
             active: 0,
             timelines: BTreeMap::new(),
             timeline_names: BTreeMap::new(),
@@ -941,6 +1180,7 @@ impl Project {
             media: BTreeMap::new(),
             next_id: 1,
             root: PathBuf::new(),
+            problems: Vec::new(),
         };
         p.add_track(TrackKind::Video);
         p.add_track(TrackKind::Video);
@@ -952,42 +1192,59 @@ impl Project {
     // -----------------------------------------------------------------------------------------
     // File format
 
-    /// The project as it is written to disk: pretty JSON, media table limited to the files
-    /// the timeline uses. The output only changes when the edit does, which keeps sync
-    /// tools and diffs quiet.
+    /// The project as JSON, without the record of the build that saved it: two projects are the
+    /// same edit when this is the same. The media table is limited to the files the timeline
+    /// uses.
     pub fn to_json(&self) -> String {
+        self.write(None)
+    }
+
+    /// The project as it is written to disk. Only write it when [`Project::to_json`] changed,
+    /// which keeps sync tools and diffs quiet.
+    pub fn to_file(&self) -> String {
+        self.write(Some(SavedWith::current()))
+    }
+
+    fn write(&self, saved_with: Option<SavedWith>) -> String {
         let used = self.used_media();
         let mut p = self.clone();
         p.format = FORMAT.into();
+        p.version = FORMAT_VERSION;
+        p.saved_with = saved_with;
         p.switch_timeline(0);
-        p.version = if p.timelines.is_empty() {
-            1
-        } else {
-            FORMAT_VERSION
-        };
         p.media.retain(|k, _| used.contains(k.as_str()));
         let mut s = serde_json::to_string_pretty(&p).expect("project serializes");
         s.push('\n');
         s
     }
 
-    /// Parses a project file. `root` is the folder it was read from.
+    /// Parses a project file of any format version. `root` is the folder it was read from.
     pub fn from_json(text: &str, root: &Path) -> anyhow::Result<Project> {
-        let v: serde_json::Value = serde_json::from_str(text)?;
+        let mut v: serde_json::Value = serde_json::from_str(text)?;
         let format = v.get("format").and_then(|f| f.as_str()).unwrap_or("");
         if format != FORMAT {
             anyhow::bail!("not a video editor project (format is {format:?})");
         }
-        let version = v.get("version").and_then(|f| f.as_u64()).unwrap_or(0);
-        if version > FORMAT_VERSION as u64 {
-            anyhow::bail!("made by a newer version of PPPSLLC Kubrick (format version {version})");
-        }
+        format::migrate(&mut v)?;
+        let unknown = format::unknown_fields(&v);
         let mut p: Project = serde_json::from_value(v)?;
         p.root = root.to_path_buf();
         anyhow::ensure!(
             !p.timelines.contains_key(&0) && p.valid_timelines(),
             "Invalid, circular or excessively deep timeline reference"
         );
+        if !unknown.is_empty() {
+            p.problems.push(format!(
+                "it has parts this version doesn't know ({})",
+                unknown.join(", ")
+            ));
+        }
+        for path in p.files() {
+            if leaves_folder(&path) {
+                p.problems
+                    .push(format!("{path} is outside the project folder"));
+            }
+        }
         p.fix_ids();
         p.validate();
         Ok(p)
@@ -1030,6 +1287,43 @@ impl Project {
         self.all_tracks()
             .flat_map(|t| t.clips.iter().filter_map(|c| c.media()))
             .collect()
+    }
+
+    /// Every file the project refers to: its media and its fonts.
+    pub fn files(&self) -> BTreeSet<String> {
+        let fonts = self
+            .all_tracks()
+            .flat_map(|t| &t.clips)
+            .filter_map(|c| match &c.source {
+                ClipSource::Text(t) => t.font_file.clone(),
+                _ => None,
+            });
+        let media = self.used_media().into_iter().map(String::from);
+        media.chain(fonts).collect()
+    }
+
+    /// Replaces the path of every file the project refers to.
+    pub fn map_files(&mut self, new_path: impl Fn(&str) -> String) {
+        let timelines = self.timelines.values_mut().flat_map(|t| &mut t.tracks);
+        for c in self
+            .tracks
+            .iter_mut()
+            .chain(timelines)
+            .flat_map(|t| &mut t.clips)
+        {
+            match &mut c.source {
+                ClipSource::Media { path } => *path = new_path(path),
+                ClipSource::Text(TextStyle {
+                    font_file: Some(path),
+                    ..
+                }) => *path = new_path(path),
+                _ => {}
+            }
+        }
+        self.media = std::mem::take(&mut self.media)
+            .into_iter()
+            .map(|(path, info)| (new_path(&path), info))
+            .collect();
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1351,6 +1645,7 @@ impl Project {
         }
         self.clip_media(clip)
             .and_then(|(_, info)| info.len_frames(self.fps()))
+            .map(|n| ((n as f64 / clip.speed.abs()).floor() as i64).max(1))
     }
 
     pub fn clip_name(&self, clip: &Clip) -> String {
@@ -1475,6 +1770,54 @@ impl Project {
         self.insert_clip(track, Clip::new(id, start.max(0), duration, source));
         self.validate();
         id
+    }
+
+    /// Changes a media clip's speed. It keeps showing the same part of the file, so its
+    /// length on the timeline changes, but never runs into the next clip.
+    pub fn set_speed(&mut self, id: Id, speed: f64) {
+        let Some(track) = self.clip_track(id) else {
+            return;
+        };
+        let Some(old) = self.clip(id).cloned().filter(|c| c.media().is_some()) else {
+            return;
+        };
+        let speed = speed.clamp(-10.0, 10.0);
+        if speed.abs() < 0.05 || speed == old.speed {
+            return;
+        }
+        let whole = |s: f64| {
+            let c = Clip {
+                speed: s,
+                ..old.clone()
+            };
+            self.source_len(&c).unwrap_or(i64::MAX)
+        };
+        let (before, after) = (whole(old.speed), whole(speed));
+        // Turning a clip around counts its start from the other end of the file.
+        let from = if (old.speed < 0.0) == (speed < 0.0) {
+            old.offset
+        } else {
+            (before - old.offset - old.duration).max(0)
+        };
+        let k = old.speed.abs() / speed.abs();
+        let offset = ((from as f64 * k).round() as i64).min(after - 1).max(0);
+        let next = self.tracks[track]
+            .clips
+            .iter()
+            .map(|c| c.start)
+            .filter(|&s| s > old.start)
+            .min()
+            .unwrap_or(i64::MAX);
+        let duration = ((old.duration as f64 * k).round() as i64)
+            .min(after - offset)
+            .min(next - old.start)
+            .max(1);
+        if let Some(c) = self.clip_mut(id) {
+            c.speed = speed;
+            c.offset = offset;
+            c.duration = duration;
+        }
+        self.validate();
     }
 
     /// Splits one clip at `at`. Returns the id of the new right-hand part.
@@ -2152,7 +2495,7 @@ mod tests {
         assert_eq!(back.to_json(), json);
         // Foreign and future files are refused.
         assert!(Project::from_json("{\"format\": \"other\"}", Path::new(".")).is_err());
-        let future = json.replace("\"version\": 1", "\"version\": 99");
+        let future = json.replace("\"version\": 3", "\"version\": 99");
         assert!(Project::from_json(&future, Path::new(".")).is_err());
     }
 
@@ -2200,5 +2543,34 @@ mod tests {
         );
         assert_eq!(hex_color::parse("#112233"), Some([0x11, 0x22, 0x33, 255]));
         assert_eq!(hex_color::parse("112233"), None);
+    }
+
+    #[test]
+    fn speed_changes_length_and_source_position() {
+        let mut p = Project::new();
+        p.media.insert(
+            "a.mov".into(),
+            MediaInfo {
+                kind: MediaKind::Video,
+                duration: 10.0,
+                has_video: true,
+                ..serde_json::from_str(r#"{"kind":"video","duration":10.0,"width":16,"height":9,"fps":30.0,"has_video":true,"has_audio":false,"video_codec":"h264"}"#).unwrap()
+            },
+        );
+        let id = p.place_media("a.mov", 0, Some(0), None)[0];
+        p.clip_mut(id).unwrap().offset = 60;
+        p.clip_mut(id).unwrap().duration = 90;
+        p.set_speed(id, 0.5);
+        let c = p.clip(id).unwrap().clone();
+        assert_eq!((c.offset, c.duration), (120, 180));
+        assert_eq!(p.source_len(&c), Some(600));
+        assert_eq!(c.media_secs(4.0, 10.0), 2.0);
+        // Backwards: the same two to five seconds, now from the other end.
+        p.set_speed(id, -1.0);
+        let c = p.clip(id).unwrap().clone();
+        assert_eq!((c.offset, c.duration), (150, 90));
+        assert_eq!(c.media_secs(5.0, 10.0), 5.0);
+        let json = p.to_json();
+        assert!(json.contains("\"speed\": -1.0"));
     }
 }
