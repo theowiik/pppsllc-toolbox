@@ -21,8 +21,11 @@ env:
   APP: ${{ inputs.app }}
   # PPPSLLC Kubrick writes the commit into the projects it saves.
   PPPSLLC_COMMIT: ${{ github.sha }}
+  # The exact compiler, so an old commit still builds the same way. Raise it by hand.
+  RUST_VERSION: "1.101.0"
   # FFmpeg bundled into PPPSLLC Kubrick's Windows and Linux downloads (BtbN's builds). gpl
   # includes the x264 and x265 encoders, which makes those downloads GPL; lgpl drops them.
+  # The exact build is pinned in .github/actions/setup-ffmpeg.
   FFMPEG_VERSION: "9.1"
   FFMPEG_LICENSE: gpl
 
@@ -99,6 +102,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: ${{ env.RUST_VERSION }}
           components: clippy, rustfmt
       - uses: ./.github/actions/setup-ffmpeg
         with:
@@ -142,6 +146,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
       - uses: ./.github/actions/setup-ffmpeg
         with:
           version: ${{ env.FFMPEG_VERSION }}
@@ -159,11 +165,23 @@ jobs:
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
+        # The runtime is the part of appimagetool's work that ends up in every AppImage; without
+        # a file of its own it downloads the newest one.
         run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/appimagetool" \
-            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${{ matrix.arch }}.AppImage"
-          chmod +x "$RUNNER_TEMP/appimagetool"
-          APPIMAGETOOL="$RUNNER_TEMP/appimagetool" \
+          tool="appimagetool-${{ matrix.arch }}.AppImage" runtime="runtime-${{ matrix.arch }}"
+          (
+            cd "$RUNNER_TEMP"
+            curl -fsSLO --retry 3 "https://github.com/AppImage/appimagetool/releases/download/1.9.1/$tool"
+            curl -fsSLO --retry 3 "https://github.com/AppImage/type2-runtime/releases/download/20251108/$runtime"
+            sha256sum --check --ignore-missing <<'SUMS'
+          ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool-x86_64.AppImage
+          f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158  appimagetool-aarch64.AppImage
+          2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime-x86_64
+          00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444  runtime-aarch64
+          SUMS
+            chmod +x "$tool"
+          )
+          APPIMAGETOOL="$RUNNER_TEMP/$tool" APPIMAGE_RUNTIME="$RUNNER_TEMP/$runtime" \
             packaging/package-linux.sh "$APP" "${{ matrix.arch }}" "$FFMPEG_DIR"
       - name: Package (macOS)
         if: runner.os == 'macOS'

@@ -49,7 +49,8 @@ Projects from every older version open, and nothing is written until you change 
   Media that is only a link to a file elsewhere gets a warning, with a button that copies the file in.
 
 Every project remembers the exact build that saved it: see **Project → Project Settings…**.
-To open one with the version that made it, click **Copy Out** in Restore Backup, install that version with PPPSLLC Toolbox and open the copy.
+To open one with the version that made it, click **Copy Out** in Restore Backup, then pick the copy under **Projects** in PPPSLLC Toolbox, which installs that version if needed.
+Projects from before 0.4.0 don't say which version made them: for those, install it yourself under **Versions**.
 
 Kubrick 0.3.0 doesn't have these protections, so update it on every computer that shares the project.
 

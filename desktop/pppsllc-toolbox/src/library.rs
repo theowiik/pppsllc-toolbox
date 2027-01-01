@@ -11,6 +11,8 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use zip::ZipArchive;
 
+use crate::projects::SavedWith;
+
 const DOWNLOAD_ATTEMPTS: u32 = 3;
 const RELEASE_PAGES: u32 = 10;
 const RELEASES_PER_PAGE: usize = 100;
@@ -31,6 +33,8 @@ pub struct Tool {
     pub repository: &'static str,
     pub tag_prefix: &'static str,
     pub executable: &'static str,
+    /// The file extension of its projects, if they record the version that saved them.
+    pub project_extension: Option<&'static str>,
 }
 
 pub const TOOLS: &[Tool] = &[
@@ -47,6 +51,7 @@ pub const TOOLS: &[Tool] = &[
         executable: "pppsllc-mozart",
         #[cfg(target_os = "macos")]
         executable: "PPPSLLC Mozart.app/Contents/MacOS/pppsllc-mozart",
+        project_extension: None,
     },
     Tool {
         id: "pppsllc-kubrick",
@@ -61,12 +66,16 @@ pub const TOOLS: &[Tool] = &[
         executable: "pppsllc-kubrick",
         #[cfg(target_os = "macos")]
         executable: "PPPSLLC Kubrick.app/Contents/MacOS/pppsllc-kubrick",
+        project_extension: Some("vproj"),
     },
 ];
 
 #[derive(Deserialize)]
 struct Release {
     tag_name: String,
+    /// The commit it was built from: the release workflow always fills in the full hash.
+    #[serde(default)]
+    target_commitish: String,
     assets: Vec<Asset>,
 }
 
@@ -164,6 +173,33 @@ pub fn is_version_name(version: &str) -> bool {
         && version
             .chars()
             .all(|character| character.is_ascii_alphanumeric() || "._-+".contains(character))
+}
+
+/// Says how to get a development build back.
+fn never_released(tool: &Tool, build: &SavedWith) -> String {
+    let what = format!(
+        "It was saved by a development build of {} that was never released",
+        build.version
+    );
+    let (commit, source) = match build.commit.strip_suffix("-dirty") {
+        Some(commit) => (
+            commit,
+            "It also had changes that were never committed, so its commit is the closest there is",
+        ),
+        None => (build.commit.as_str(), "Build it from its commit"),
+    };
+    // The text comes from a file and may end up in a terminal.
+    if commit.is_empty() || !commit.chars().all(|c| c.is_ascii_hexdigit()) {
+        return format!("{what}, and doesn't say which.");
+    }
+    if cfg!(target_os = "linux") {
+        format!(
+            "{what}. {source}: nix run 'github:{}/{commit}?dir=desktop#{}'",
+            tool.repository, tool.id
+        )
+    } else {
+        format!("{what}. {source}: {commit}")
+    }
 }
 
 /// The numbers in a version, so that 0.10 sorts after 0.9.
@@ -427,18 +463,25 @@ impl Library {
             .collect())
     }
 
-    async fn asset(&self, tool: &Tool, version: &str) -> Result<Asset, String> {
+    /// The release of a version, or `None` if there is no such release.
+    async fn release(&self, tool: &Tool, version: &str) -> Result<Option<Release>, String> {
         let url = format!(
             "{}/repos/{}/releases/tags/{}{version}",
             self.api_origin, tool.repository, tool.tag_prefix
         );
         let response = http_client()?.get(url).send().await.map_err(describe)?;
-        let release: Release = response
-            .error_for_status()
-            .map_err(describe)?
-            .json()
-            .await
-            .map_err(describe)?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let response = response.error_for_status().map_err(describe)?;
+        response.json().await.map(Some).map_err(describe)
+    }
+
+    async fn asset(&self, tool: &Tool, version: &str) -> Result<Asset, String> {
+        let release = self
+            .release(tool, version)
+            .await?
+            .ok_or("GitHub does not have it (404).")?;
         let asset_name = asset_name(tool);
         release
             .assets
@@ -450,6 +493,38 @@ impl Library {
     /// Installs a version next to the ones already installed, and makes it the current one.
     /// A failed install leaves every installed version as it was.
     pub async fn install(
+        &self,
+        tool: &Tool,
+        version: &str,
+        progress: impl Fn(u64, u64),
+    ) -> Result<(), String> {
+        self.fetch(tool, version, progress).await?;
+        self.set_current(tool, version)
+    }
+
+    /// Installs the exact build that saved a project, if it isn't already, without making it
+    /// the current one. Fails when that build was never released.
+    pub async fn install_build(
+        &self,
+        tool: &Tool,
+        build: &SavedWith,
+        progress: impl Fn(u64, u64),
+    ) -> Result<(), String> {
+        // Also refuses anything in the project file that couldn't be a version.
+        self.version_dir(tool, &build.version)?;
+        let installed = self.executable(tool, &build.version).is_ok();
+        match self.release(tool, &build.version).await {
+            Ok(Some(release)) if release.target_commitish == build.commit => {}
+            Ok(_) => return Err(never_released(tool, build)),
+            // Without a connection there's no telling a release from a development build with
+            // the same number; the installed version is the best there is.
+            Err(_) if installed => {}
+            Err(error) => return Err(error),
+        }
+        self.fetch(tool, &build.version, progress).await
+    }
+
+    async fn fetch(
         &self,
         tool: &Tool,
         version: &str,
@@ -482,7 +557,7 @@ impl Library {
             let _ = fs::remove_dir_all(&unpacked_dir);
             unpacked?;
         }
-        self.set_current(tool, version)
+        Ok(())
     }
 
     /// Removes an installed version, or what is left of a broken one.
@@ -595,6 +670,7 @@ mod tests {
                     .collect();
                 let release = serde_json::json!({
                     "tag_name": tag,
+                    "target_commitish": format!("c0{}", version.replace('.', "")),
                     "assets": [{
                         "name": asset_name(TOOL),
                         "browser_download_url": format!("{}{download_path}", self.origin),
@@ -718,6 +794,54 @@ mod tests {
 
         install(&library, "0.3.0").unwrap();
         assert_eq!(library.current(TOOL).as_deref(), Some("0.3.0"));
+        fs::remove_dir_all(&library.data_dir).unwrap();
+    }
+
+    #[test]
+    fn installs_the_exact_build_that_saved_a_project() {
+        let github = FakeGithub::start();
+        let library = library(&github, "exact");
+        let (old, new) = (build("old"), build("new"));
+        github.publish(&[
+            ("0.5.0", &new, vec![FakeGithub::ok(new.clone())]),
+            ("0.4.1", &old, vec![FakeGithub::ok(old.clone())]),
+        ]);
+        install(&library, "0.5.0").unwrap();
+        let install_build = |library: &Library, version: &str, commit: &str| {
+            let build = SavedWith {
+                version: version.into(),
+                commit: commit.into(),
+            };
+            tauri::async_runtime::block_on(library.install_build(TOOL, &build, |_, _| {}))
+        };
+
+        // Development builds: another commit, uncommitted changes, a version never released.
+        for (version, commit) in [
+            ("0.4.1", "abcdef"),
+            ("0.4.1", "c0041-dirty"),
+            ("0.6.0", "abcdef"),
+        ] {
+            let error = install_build(&library, version, commit).unwrap_err();
+            let commit = commit.trim_end_matches("-dirty");
+            assert!(error.contains(commit), "{error}");
+        }
+        let error = install_build(&library, "0.4.1", "'; rm -rf '").unwrap_err();
+        assert!(!error.contains("rm"), "{error}");
+        assert!(install_build(&library, "../0.5.0", "c0050").is_err());
+        assert_eq!(library.installed_versions(TOOL), ["0.5.0"]);
+
+        install_build(&library, "0.4.1", "c0041").unwrap();
+        assert_eq!(installed_build(&library, "0.4.1"), "old");
+        // The version people chose for everything else stays.
+        assert_eq!(library.current(TOOL).as_deref(), Some("0.5.0"));
+
+        // Once installed it also works offline; what isn't installed doesn't.
+        let offline = Library {
+            data_dir: library.data_dir.clone(),
+            api_origin: "http://127.0.0.1:1".into(),
+        };
+        install_build(&offline, "0.4.1", "c0041").unwrap();
+        assert!(install_build(&offline, "0.4.0", "c0040").is_err());
         fs::remove_dir_all(&library.data_dir).unwrap();
     }
 

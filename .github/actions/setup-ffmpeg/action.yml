@@ -2,13 +2,21 @@ name: Set up FFmpeg
 description: >
   FFmpeg's shared libraries and headers (and ALSA and the packaging tools), for building and
   packaging the desktop apps on any runner.
-  Linux and Windows get BtbN's builds and FFMPEG_DIR; macOS gets Homebrew's (found through
+  Linux and Windows get one exact BtbN build, checked against SHA256SUMS, and FFMPEG_DIR; macOS gets Homebrew's (found through
   pkg-config). The ffmpeg program ends up on PATH too, since the tests make their media with it.
 
 inputs:
   version:
-    description: FFmpeg release series in BtbN's "latest" release (n<version>-latest)
+    description: FFmpeg release series, which ends the file names of BtbN's builds
     default: "9.1"
+  release:
+    description: >
+      BtbN release to take it from. Use the last one of a month: those are kept for two years,
+      the others for two weeks.
+    default: autobuild-2026-12-31-12-43
+  build:
+    description: FFmpeg version in that release's file names. SHA256SUMS lists the files.
+    default: n9.1-70-g8012bd6348
   license:
     description: gpl (with x264/x265) or lgpl
     default: gpl
@@ -25,9 +33,11 @@ runs:
           ARM64) plat=linuxarm64 ;;
           *) echo "::error::no FFmpeg build for ${{ runner.arch }}"; exit 1 ;;
         esac
-        name="ffmpeg-n${{ inputs.version }}-latest-$plat-${{ inputs.license }}-shared-${{ inputs.version }}"
-        curl -fsSL --retry 3 "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$name.tar.xz" \
-          | tar -xJ -C "$RUNNER_TEMP"
+        name="ffmpeg-${{ inputs.build }}-$plat-${{ inputs.license }}-shared-${{ inputs.version }}"
+        cd "$RUNNER_TEMP"
+        curl -fsSLO --retry 3 "https://github.com/BtbN/FFmpeg-Builds/releases/download/${{ inputs.release }}/$name.tar.xz"
+        grep -F "  $name.tar.xz" "$GITHUB_ACTION_PATH/SHA256SUMS" | sha256sum --check
+        tar -xJf "$name.tar.xz"
         dir="$RUNNER_TEMP/$name"
         echo "FFMPEG_DIR=$dir" >> "$GITHUB_ENV"
         echo "LD_LIBRARY_PATH=$dir/lib" >> "$GITHUB_ENV"
@@ -41,9 +51,13 @@ runs:
       shell: pwsh
       run: |
         $plat = if ('${{ runner.arch }}' -eq 'ARM64') { 'winarm64' } else { 'win64' }
-        $name = "ffmpeg-n${{ inputs.version }}-latest-$plat-${{ inputs.license }}-shared-${{ inputs.version }}"
+        $name = "ffmpeg-${{ inputs.build }}-$plat-${{ inputs.license }}-shared-${{ inputs.version }}"
         $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
-        Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$name.zip" -OutFile $zip
+        Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/${{ inputs.release }}/$name.zip" -OutFile $zip
+        $sum = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+        if ((Get-Content "$env:GITHUB_ACTION_PATH/SHA256SUMS") -cnotcontains "$sum  $name.zip") {
+          throw "$name.zip doesn't match SHA256SUMS"
+        }
         Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP
         $dir = Join-Path $env:RUNNER_TEMP $name
         "FFMPEG_DIR=$dir" >> $env:GITHUB_ENV

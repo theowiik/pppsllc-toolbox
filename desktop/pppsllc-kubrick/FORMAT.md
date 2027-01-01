@@ -260,6 +260,7 @@ A file with keys Kubrick doesn't know, or with paths that leave the project fold
 
 `saved_with` holds `version`, `commit` (the full git hash, ending in `-dirty` if the build had uncommitted changes), `ffmpeg` and `platform`.
 It only changes when the project does.
+PPPSLLC Toolbox reads it to open a project in the version that saved it, and finds projects through `projects_folder` and `recent` in Kubrick's `settings.json`: change those names there too (`pppsllc-toolbox/src/projects.rs`).
 
 ## Files next to it
 

@@ -47,10 +47,15 @@ It runs on pushes and pull requests that touch the app, `common/`, `packaging/` 
 - `build`: only for a release or a manual run (pushes and pull requests stop after `test`). Release builds on `ubuntu-22.04` (x86_64) and `ubuntu-22.04-arm`, `windows-2025` and `macos-15` (arm64; no Intel Mac builds, since Homebrew compiles FFmpeg from source there, which takes hours), packaged by the scripts in `packaging/` and uploaded as artifacts.
 - `release`: only for an `<app>-vX.Y.Z` tag, or a manual run with "release" ticked; the version must equal `version` in the app's own `Cargo.toml`.
 
+The build tools are pinned, so an old commit still builds the same way: Rust (`RUST_VERSION`) and appimagetool with its runtime in `desktop-app.yml`, FFmpeg in `setup-ffmpeg`.
+Nothing raises them automatically.
+The exception is macOS, where FFmpeg is whatever Homebrew has that day; the runner images and their system packages aren't pinned either.
+
 How the downloads stay portable:
 
 - The video editor links FFmpeg's shared libraries, so each download carries them.
-  Windows and Linux use BtbN's FFmpeg builds (`FFMPEG_VERSION`/`FFMPEG_LICENSE` at the top of the workflow; `.github/actions/setup-ffmpeg` fetches them from BtbN's rolling `latest` release, which drops old series: bump `FFMPEG_VERSION` when the download 404s).
+  Windows and Linux use BtbN's FFmpeg builds (`FFMPEG_VERSION`/`FFMPEG_LICENSE` at the top of the workflow).
+  `.github/actions/setup-ffmpeg` pins one exact build with its checksums. Take the last build of a month when raising it, since BtbN keeps those for two years and the others for two weeks.
   The gpl builds include x264 and x265, which makes those downloads GPL.
 - Linux: binaries get an rpath (`$ORIGIN/lib`, `$ORIGIN/../lib` in the AppImage) and the FFmpeg libraries `$ORIGIN`, set with patchelf.
   libGL, X11, Wayland and xkbcommon are loaded from the system with `dlopen`, and ALSA is linked; every desktop has them.

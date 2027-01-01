@@ -23,6 +23,9 @@ The apps it installs need no such click, since they don't come through a browser
 The tools are the icons on the left.
 The big button says what the selected tool needs next: Install, Update or Open.
 Opening a tool closes the toolbox.
+**Projects**, on PPPSLLC Kubrick, lists your projects with the version that last saved each one.
+Click one to open it in exactly that version, which is installed first if needed; the version you normally use stays the same.
+A project saved by a development build gives the commit to build instead.
 Everything else is behind `...`: older versions to switch to, install or remove, and checking for updates.
 When a new version of the toolbox itself is ready, a button at the bottom restarts into it.
 

@@ -65,6 +65,28 @@ function showVersions(tool) {
   }
 }
 
+function showProjects(tool) {
+  const list = tool.el.projects;
+  const hint = document.createElement("li");
+  hint.className = "empty";
+  hint.textContent = tool.projects.length ? "Opens in the version that last saved the project." : "No projects yet.";
+  list.replaceChildren(hint);
+  for (const project of tool.projects) {
+    const row = document.createElement("li");
+    const open = document.createElement("button");
+    open.textContent = project.name;
+    open.title = project.path;
+    open.disabled = tool.busy || project.version === null;
+    open.addEventListener("click", () => openProject(tool, project));
+    const note = document.createElement("span");
+    note.className = "note";
+    note.textContent = project.version ?? "Version not recorded";
+    open.append(note);
+    row.append(open);
+    list.append(row);
+  }
+}
+
 function showTool(tool) {
   if (!tool.installed.includes(tool.selected)) tool.selected = tool.installed[0] ?? null;
   const installs = tool.selected === null || wantsLatest(tool);
@@ -81,6 +103,7 @@ function showTool(tool) {
   progress.classList.toggle("unpacking", tool.percent !== null && tool.percent >= 100);
   bar.style.width = `${Math.min(tool.percent ?? 0, 100)}%`;
   showVersions(tool);
+  showProjects(tool);
   refreshButton.disabled = tools.some((each) => each.busy);
 }
 
@@ -136,6 +159,38 @@ async function start(tool) {
   showTool(tool);
 }
 
+async function openProject(tool, project) {
+  tool.busy = true;
+  tool.status = `Opening ${project.name} in ${project.version}...`;
+  tool.error = "";
+  showTool(tool);
+  try {
+    await invoke("open_project", { toolId: tool.id, path: project.path });
+  } catch (error) {
+    tool.error = `Could not open ${project.name} in ${project.version}. ${error}`;
+  }
+  tool.status = "";
+  tool.percent = null;
+  tool.busy = false;
+  showTool(tool);
+}
+
+async function toggleProjects(tool) {
+  const { projects, projectsToggle } = tool.el;
+  const open = projects.hidden;
+  if (open) {
+    try {
+      tool.projects = await invoke("list_projects", { toolId: tool.id });
+      tool.error = "";
+    } catch (error) {
+      tool.error = `Could not list the projects. ${error}`;
+    }
+    showTool(tool);
+  }
+  projects.hidden = !open;
+  projectsToggle.setAttribute("aria-expanded", String(open));
+}
+
 function pickVersion(tool, version) {
   if (!tool.installed.includes(version)) return install(tool, version);
   tool.selected = version;
@@ -173,7 +228,11 @@ function addTool(tool) {
     bar: find(".bar"),
     toggle: find(".versions-toggle"),
     versions: find(".versions"),
+    projectsToggle: find(".projects-toggle"),
+    projects: find(".projects"),
   };
+  tool.el.projectsToggle.hidden = !tool.hasProjects;
+  tool.el.projectsToggle.addEventListener("click", () => toggleProjects(tool));
   tool.el.action.addEventListener("click", () => {
     if (tool.selected === null || wantsLatest(tool)) install(tool, tool.latest);
     else start(tool);
@@ -193,6 +252,7 @@ async function showTools() {
     Object.assign(tool, {
       latest: null,
       available: [],
+      projects: [],
       selected: tool.current,
       keepsOlder: false,
       busy: false,

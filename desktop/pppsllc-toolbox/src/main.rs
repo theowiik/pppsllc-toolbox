@@ -3,7 +3,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod library;
+mod projects;
 
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -12,7 +14,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::UpdaterExt;
 
-use library::{Library, TOOLS, find_tool};
+use library::{Library, TOOLS, Tool, find_tool};
 
 /// Lets one install run at a time, so two never share the staging folder.
 static INSTALLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -26,6 +28,15 @@ struct ToolState {
     namesake: &'static str,
     current: Option<String>,
     installed: Vec<String>,
+    has_projects: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectState {
+    path: PathBuf,
+    name: String,
+    version: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -59,6 +70,7 @@ fn list_tools(app: AppHandle) -> Result<Vec<ToolState>, String> {
             namesake: tool.namesake,
             current: library.current(tool),
             installed: library.installed_versions(tool),
+            has_projects: tool.project_extension.is_some(),
         })
         .collect())
 }
@@ -70,25 +82,29 @@ async fn available_versions(app: AppHandle, tool_id: String) -> Result<Vec<Strin
         .await
 }
 
+/// Tells the window how far a download is, once per percent.
+fn report_progress(app: &AppHandle, tool: &Tool, version: &str) -> impl Fn(u64, u64) {
+    let shown_percent = AtomicU64::new(u64::MAX);
+    move |downloaded, size| {
+        let percent = downloaded * 100 / size.max(1);
+        if shown_percent.swap(percent, Ordering::Relaxed) != percent {
+            let progress = InstallProgress {
+                tool_id: tool.id.into(),
+                version: version.into(),
+                percent,
+            };
+            let _ = app.emit("install-progress", progress);
+        }
+    }
+}
+
 #[tauri::command]
 async fn install(app: AppHandle, tool_id: String, version: String) -> Result<(), String> {
     let tool = find_tool(&tool_id)?;
     let library = library(&app)?;
     let _one_at_a_time = INSTALLING.lock().await;
-
-    let shown_percent = AtomicU64::new(u64::MAX);
     library
-        .install(tool, &version, |downloaded, size| {
-            let percent = downloaded * 100 / size.max(1);
-            if shown_percent.swap(percent, Ordering::Relaxed) != percent {
-                let progress = InstallProgress {
-                    tool_id: tool_id.clone(),
-                    version: version.clone(),
-                    percent,
-                };
-                let _ = app.emit("install-progress", progress);
-            }
-        })
+        .install(tool, &version, report_progress(&app, tool, &version))
         .await
 }
 
@@ -100,20 +116,71 @@ fn remove(app: AppHandle, tool_id: String, version: String) -> Result<(), String
     library(&app)?.remove(find_tool(&tool_id)?, &version)
 }
 
-/// Starts the tool as a process of its own, then closes the toolbox.
-#[tauri::command]
-fn start(app: AppHandle, tool_id: String, version: String) -> Result<(), String> {
-    let tool = find_tool(&tool_id)?;
-    let library = library(&app)?;
-    let executable = library.executable(tool, &version)?;
-    Command::new(executable)
-        .current_dir(library.version_dir(tool, &version)?)
+/// Starts the tool as a process of its own, with a project if there is one.
+fn spawn(
+    library: &Library,
+    tool: &Tool,
+    version: &str,
+    project: Option<&Path>,
+) -> Result<(), String> {
+    Command::new(library.executable(tool, version)?)
+        .args(project)
+        .current_dir(library.version_dir(tool, version)?)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .map_err(text)?;
+    Ok(())
+}
+
+/// Opens the tool, then closes the toolbox.
+#[tauri::command]
+fn start(app: AppHandle, tool_id: String, version: String) -> Result<(), String> {
+    let tool = find_tool(&tool_id)?;
+    let library = library(&app)?;
+    spawn(&library, tool, &version, None)?;
     let _ = library.set_current(tool, &version);
+    app.exit(0);
+    Ok(())
+}
+
+/// Reads folders that can be slow or need the user's permission, so off the window's thread and
+/// only when asked for.
+#[tauri::command(async)]
+fn list_projects(app: AppHandle, tool_id: String) -> Result<Vec<ProjectState>, String> {
+    let tool = find_tool(&tool_id)?;
+    let Some(extension) = tool.project_extension else {
+        return Ok(Vec::new());
+    };
+    let config_dir = app.path().config_dir().map_err(text)?.join(tool.id);
+    Ok(projects::list(&config_dir, extension)
+        .into_iter()
+        .map(|project| ProjectState {
+            name: project
+                .path
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            version: project.saved_with.map(|build| build.version),
+            path: project.path,
+        })
+        .collect())
+}
+
+/// Opens a project in the exact version that last saved it, installing that one first if
+/// needed, then closes the toolbox.
+#[tauri::command]
+async fn open_project(app: AppHandle, tool_id: String, path: PathBuf) -> Result<(), String> {
+    let tool = find_tool(&tool_id)?;
+    let library = library(&app)?;
+    let build = projects::saved_with(&path)?.ok_or("It doesn't say which version saved it.")?;
+    let _one_at_a_time = INSTALLING.lock().await;
+    library
+        .install_build(tool, &build, report_progress(&app, tool, &build.version))
+        .await?;
+    spawn(&library, tool, &build.version, Some(&path))?;
     app.exit(0);
     Ok(())
 }
@@ -170,7 +237,9 @@ fn main() {
             available_versions,
             install,
             remove,
-            start
+            start,
+            list_projects,
+            open_project
         ])
         .run(tauri::generate_context!())
         .expect("PPPSLLC Toolbox failed to start");

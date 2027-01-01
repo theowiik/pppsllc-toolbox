@@ -6,7 +6,9 @@
 #
 # Run from desktop/ after `cargo build --release -p APP`. FFMPEG_DIR is the shared FFmpeg build
 # PPPSLLC Kubrick was linked against (its lib/ is copied in; ignored for PPPSLLC Mozart).
-# Needs patchelf, zip, and appimagetool on PATH (or APPIMAGETOOL pointing at it). Writes into dist/.
+# Needs patchelf, zip, and appimagetool on PATH (or APPIMAGETOOL pointing at it).
+# APPIMAGE_RUNTIME can name the AppImage runtime to use; otherwise appimagetool downloads the
+# newest. Writes into dist/.
 # The rpaths are literal: $ORIGIN is for the dynamic loader, not the shell.
 # shellcheck disable=SC2016
 set -euo pipefail
@@ -91,6 +93,7 @@ ln -s "usr/share/icons/hicolor/512x512/apps/$app.png" "$appdir/$app.png"
 ln -s "usr/bin/$app" "$appdir/AppRun"
 # Extract-and-run: CI machines and containers often have no FUSE.
 ARCH=$arch APPIMAGE_EXTRACT_AND_RUN=1 "${APPIMAGETOOL:-appimagetool}" --no-appstream \
+    ${APPIMAGE_RUNTIME:+--runtime-file "$APPIMAGE_RUNTIME"} \
     "$appdir" "$dist/$app-linux-$arch.AppImage" | sed 's/^/  /'
 rm -rf "$appdir"
 
