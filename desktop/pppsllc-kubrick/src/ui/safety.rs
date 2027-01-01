@@ -250,9 +250,10 @@ impl EditorApp {
             return;
         };
         let busy = self.importer.state.lock().busy()
+            || self.workers.pending() > 0
             || self.export_ui.job.as_ref().is_some_and(|j| j.is_running());
         if busy {
-            self.set_status("Wait until the import or export is done");
+            self.set_status("Try again when the import, export or analysis is done");
             return;
         }
         if self.unsaved && !self.save() {
@@ -265,7 +266,7 @@ impl EditorApp {
         let root = self.project.root.clone();
         // Let go of the files first.
         self.close_project();
-        self.sync_engine();
+        self.engine.release_files();
         let result = upgrade::run(&root, &config);
         self.open_project(&path);
         match result {

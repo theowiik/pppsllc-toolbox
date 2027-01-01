@@ -155,12 +155,14 @@ enum VideoCmd {
     Seek(i64),
     Size(u32, u32),
     Wake,
+    Release(Sender<()>),
 }
 
 enum AudioCmd {
     Project(Arc<Project>),
     Play(i64),
     Stop,
+    Release(Sender<()>),
 }
 
 pub struct Engine {
@@ -218,6 +220,17 @@ impl Engine {
     pub fn set_project(&self, p: Arc<Project>) {
         let _ = self.video_tx.send(VideoCmd::Project(p.clone()));
         let _ = self.audio_tx.send(AudioCmd::Project(p));
+    }
+
+    /// Closes every media file, and returns once they are closed (or after a few seconds).
+    /// Windows can't rename a folder while a file in it is open.
+    pub fn release_files(&self) {
+        let (tx, rx) = unbounded();
+        let _ = self.video_tx.send(VideoCmd::Release(tx.clone()));
+        let _ = self.audio_tx.send(AudioCmd::Release(tx));
+        for _ in 0..2 {
+            let _ = rx.recv_timeout(Duration::from_secs(3));
+        }
     }
 
     pub fn seek(&self, frame: i64) {
@@ -310,6 +323,11 @@ fn video_thread(
                     }
                 }
                 VideoCmd::Wake => {}
+                VideoCmd::Release(done) => {
+                    project = Arc::new(Project::new());
+                    pool.entries.clear();
+                    let _ = done.send(());
+                }
             }
             cmd = rx.try_recv().ok();
         }
@@ -418,6 +436,11 @@ fn audio_thread(
         while let Some(c) = cmd {
             match c {
                 AudioCmd::Project(p) => project = p,
+                AudioCmd::Release(done) => {
+                    project = Arc::new(Project::new());
+                    mixer = Mixer::new(rate);
+                    let _ = done.send(());
+                }
                 AudioCmd::Play(from) => {
                     pos = (project.fps().secs(from) * rate as f64).round() as i64;
                     match &shared {

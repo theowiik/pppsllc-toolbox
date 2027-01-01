@@ -613,6 +613,22 @@ fn upgrades_folder_names_when_asked() {
     // Until then new files go to the old folder.
     assert_eq!(library::bin_for(&dir, MediaKind::Video), "Video");
     let before = std::fs::read(&file).unwrap();
+    wait_for(&mut h, "the analysis", |s| s.workers.pending() == 0);
+    // Windows can't rename a folder with open files, so none may stay open.
+    #[cfg(target_os = "linux")]
+    {
+        let open = || {
+            std::fs::read_dir("/proc/self/fd")
+                .unwrap()
+                .flatten()
+                .filter_map(|e| std::fs::read_link(e.path()).ok())
+                .filter(|p| p.starts_with(&dir) && p.is_file())
+                .count()
+        };
+        wait_for(&mut h, "the viewer", |_| open() > 0);
+        h.state().engine.release_files();
+        assert_eq!(open(), 0);
+    }
     h.get_by_label("Upgrade Project").click();
     wait_for(&mut h, "the new folder", |s| {
         s.pool.iter().any(|p| p.rel == "videos/counter.mp4")
