@@ -18,11 +18,11 @@ crossbeam-channel = "0.5"
 rayon = "1"
 anyhow = "1"
 bytemuck = "1"
-parking_lot = "0.12"
+parking_lot = "0.13"
 
 [target.'cfg(windows)'.dependencies]
 # Lets `pppsllc-kubrick --export` print progress when started from a terminal (the GUI has no console).
-windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+windows-sys = { version = "0.101", features = ["Win32_System_Console"] }
 
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["eframe"] }
